@@ -20,9 +20,11 @@ private report.
 Submitting an issue does not start development. The project lead, or the contact
 responsible for the area, checks new issues regularly:
 
-1. **Duplicate:** If the issue already exists, link it, add new information there, and
-   close the duplicate.
+1. **Duplicate:** Search open and closed issues, pull requests and recent commits. If the
+   issue already exists, add new information there and close the duplicate. If a fix
+   exists or someone is working on it, check that work instead of starting a second fix.
 2. **Reproduction:** Reproduce a bug and record the result, including a failed attempt.
+   Without a reproduction, it does not become ready.
 3. **Missing information:** Ask for it in one comment with at most three questions and
    set the label `needs-info`.
 4. **Decision:** The client decides on requests that affect only their own area. The
@@ -60,6 +62,9 @@ Omit fields that do not apply.
 - An issue should fit into one pull request. If it needs more than about five
   acceptance criteria, split it. Collect the parts of a large topic under a parent
   issue.
+- State how each criterion will be shown, if it is not obvious
+  ([evidence guide](evidence.md)). For performance, include the current and the desired
+  value.
 - Add an example or a screenshot where it helps, without customer data.
 
 ## Labels

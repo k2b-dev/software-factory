@@ -39,6 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bun scripts/train.ts check
@@ -53,9 +54,6 @@ jobs:
         env:
           API: ${{ github.api_url }}/repos/${{ github.repository }}
           LINE: ${{ github.head_ref }}
-      - run: bun run proof
-      - uses: actions/upload-artifact@v4
-        with: { name: proof, path: proof/out, retention-days: 14 }
 
   chosen:
     if: inputs.files
@@ -63,6 +61,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: xargs bun scripts/tests.ts files <<<"$FILES"
         env:
@@ -85,9 +84,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0, ref: "${{ env.TEST_SHA }}" }
+      - uses: oven-sh/setup-bun@v2
       - id: role
         if: github.event_name == 'merge_group'
-        run: bun scripts/train.ts plan
+        # The queue is steered by the script on main, not by the one a pull request brings along.
+        run: |
+          git show "origin/main:scripts/train.ts" >"$RUNNER_TEMP/train.ts" || cp scripts/train.ts "$RUNNER_TEMP/train.ts"
+          bun "$RUNNER_TEMP/train.ts" plan
       - id: packets
         run: echo "packets=$(bun scripts/tests.ts packets 2 $BASE)" >>"$GITHUB_OUTPUT"
         env:
@@ -105,6 +108,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ env.TEST_SHA }}" }
+      - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: xargs bun scripts/tests.ts files <<<"$FILES"
@@ -126,7 +130,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0, ref: "${{ env.TEST_SHA }}" }
-      - run: bun scripts/train.ts report "$RESULT"
+      - uses: oven-sh/setup-bun@v2
+      - run: |
+          git show "origin/main:scripts/train.ts" >"$RUNNER_TEMP/train.ts" || cp scripts/train.ts "$RUNNER_TEMP/train.ts"
+          bun "$RUNNER_TEMP/train.ts" report "$RESULT"
         env:
           RESULT: ${{ github.event_name == 'pull_request' && needs.quick.result || needs.full.result }}
       # Without a status the pull request would hang in the queue until the timeout.

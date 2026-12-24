@@ -62,20 +62,47 @@ const dequeue = async (id: string) => {
 
 // A line lands on main only when every hotfix of main was dealt with there. The check of the pull request itself is not
 // enough: its commit may already carry a green "gate" from landing on the line.
-const guardLine = async () => {
-  if (branch !== "main") return;
-  const own = (await queue()).find((entry) => entry.headCommit!.oid === sha)?.pullRequest;
-  if (!own?.headRefName.startsWith("line/")) return;
+const openNotes = async (head: string) => {
+  if (branch !== "main" || !head.startsWith("line/")) return "";
   const notes = await api<{ number: number; title: string }[]>(`repos/${repo}/issues?state=open&labels=catch-up&per_page=100`);
-  const open = notes.filter((note) => note.title.endsWith(`on ${own.headRefName}`));
-  if (open.length === 0) return;
-  await dequeue(own.id);
-  throw new Error(`Open catch-up note for ${own.headRefName}: ${open.map((note) => `#${note.number}`).join(", ")}`);
+  const open = notes.filter((note) => note.title.endsWith(`on ${head}`));
+  return open.length > 0 ? `open catch-up notes: ${open.map((note) => `#${note.number}`).join(", ")}` : "";
+};
+
+// A pull request lands only with the status "review" on exactly this commit, critical paths also need "approval". The
+// workflow sets both. This script and the list of critical paths come from main, so that a change cannot loosen its own
+// check by accident. It is no protection against intent: every account that may write statuses can set them.
+const missingStatus = async (number: number) => {
+  const { critical } = JSON.parse(await $`git show origin/main:factory.json`.text()) as { critical: string[] };
+  const touched: string[] = [];
+  for (let page = 1; ; page++) {
+    const files = await api<{ filename: string; previous_filename?: string }[]>(`repos/${repo}/pulls/${number}/files?per_page=100&page=${page}`);
+    for (const file of files) for (const name of [file.filename, file.previous_filename])
+      if (name && critical.some((pattern) => new Bun.Glob(pattern).match(name))) touched.push(name);
+    if (files.length < 100) break;
+  }
+  const { head } = await api<{ head: { sha: string } }>(`repos/${repo}/pulls/${number}`);
+  const { statuses } = await api<{ statuses: { context: string; state: string }[] }>(`repos/${repo}/commits/${head.sha}/status?per_page=100`);
+  const missing = ["review", ...(touched.length > 0 ? ["approval"] : [])]
+    .filter((name) => !statuses.some((status) => status.context === name && status.state === "success"));
+  return missing.length > 0 ? `no ${missing.join(" and ")}${touched.length > 0 ? `, critical: ${touched.slice(0, 5).join(", ")}` : ""}` : "";
+};
+
+// Takes out what must not land and ends the job. Asked twice: before the tests to save time, and before anything turns
+// green, because a check that crashed the first time must not count as passed.
+const guard = async (entries: Entry[]) => {
+  const blocked = [];
+  for (const { pullRequest } of entries) {
+    const reason = (await openNotes(pullRequest.headRefName)) || (await missingStatus(pullRequest.number));
+    if (reason) blocked.push({ ...pullRequest, reason });
+  }
+  for (const { id } of blocked) await dequeue(id);
+  if (blocked.length > 0) throw new Error(blocked.map(({ number, reason }) => `#${number} may not land: ${reason}`).join("; "));
 };
 
 const plan = async () => {
-  await guardLine();
   let entries = await queue();
+  await guard(entries.filter((entry) => entry.headCommit!.oid === sha));
   const isHotfix = entries.some((entry) => entry.headCommit!.oid === sha && entry.pullRequest.headRefName.startsWith("hotfix/"));
   if (!isHotfix) {
     await Bun.sleep(Number(env("COLLECT_SECONDS") || 45) * 1000);
@@ -109,12 +136,16 @@ const report = async (result: string) => {
 
   await $`git fetch -q origin ${"+refs/heads/gh-readonly-queue/*:refs/remotes/queue/*"}`.quiet();
   const entries = await queue();
+  const mine = entries.filter((entry) => entry.headCommit!.oid === sha);
+
+  const riders: Entry[] = [];
+  for (const entry of entries) if (await contains(sha, entry.headCommit!.oid)) riders.push(entry);
+  if (green) await guard([...riders, ...mine]);
 
   if (env("GITHUB_EVENT_NAME") === "merge_group") {
-    const riders = [];
-    for (const entry of entries) if (await contains(sha, entry.headCommit!.oid)) riders.push(entry);
     if (green) for (const { headCommit } of riders) await setGate(headCommit!.oid, true, "Tested with the train");
-    if (green || riders.length === 0) return own();
+    // Whoever was taken out before the tests says nothing about the others.
+    if (green || riders.length === 0 || mine.length === 0) return own();
     // Whoever broke it is not known yet. The last one stays open until everything before it has its own result.
     await setStatus(sha, "train", "failure", "Train red, each one is tested on its own");
     for (const { headCommit } of riders)

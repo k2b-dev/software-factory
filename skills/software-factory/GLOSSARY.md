@@ -55,12 +55,17 @@ the project lead may lower it.
 _Avoid_: sensitive, risky, special case
 
 **Finding** (Befund):
-One real problem a reviewer found, written on the **pull request**.
+One real problem a reviewer found and has shown, written on the **pull request**.
 _Avoid_: remark, nitpick, comment
 
-**Proof** (Beweis):
-A short video or picture that shows the change working for a person.
-_Avoid_: demo, evidence, Nachweis
+**Evidence** (Nachweis):
+What shows that a change does what its **issue** asks for: a video, a picture,
+measurements, or real output. It ends up in the issue.
+_Avoid_: proof, demo, Beweis
+
+**Verification skill** (Prüf-Skill):
+The instructions of one repository for operating its app and recording **evidence**.
+_Avoid_: test guide, manual
 
 ## Tests
 

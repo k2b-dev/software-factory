@@ -13,14 +13,17 @@ order forward. The **GitHub workflow** (`tests.yml`) only tests and steers the q
 | --- | --- | --- | --- |
 | 1 | Reads `factory.json` from `main` and the issues; stops if one is not `ready` | Run | `t3 workflow show <run>` |
 | 2 | Branch, commits, one pull request to the target branch | Builder | `gh pr view <n>` |
-| 3 | GitHub starts the job `quick`: check, affected tests, proof | Agent runner | `gh pr checks <n>` |
+| 3 | GitHub starts the job `quick`: check, affected tests, evidence | Agent runner | `gh pr checks <n>` |
 | 4 | Job `report` sets the commit status `gate` | Reserved runner | `gh pr checks <n>` |
-| 5 | Review of exactly this commit. Findings appear as a review on the pull request and the builder answers them; without findings, the run closes its threads and adds a comment with the proof | Reviewer, builder, run | the pull request |
+| 5 | Review of exactly this commit. Findings appear as a review on the pull request and the builder answers them; without findings, the run closes its threads and adds a comment with the evidence | Reviewer, builder, run | the pull request |
 | 6 | Approval, if critical | Project lead | `t3 workflow questions` |
 | 7 | Puts exactly the reviewed commit into the queue | Run | `github.com/<repo>/queue/<branch>` |
 | 8 | GitHub puts the change on top of the target branch and of everything ahead of it, on a temporary branch, and starts the job `plan` | GitHub | `gh run list --event merge_group` |
 | 9 | `plan` decides: last of the train tests (`full`), all others wait for it | `scripts/train.ts` | log of the job `plan` |
 | 10 | `report` sets `gate` for the whole train; green lands as one commit per pull request | `scripts/train.ts`, GitHub | `gh pr view <n> --json state,mergedAt` |
+
+After landing, the run adds the evidence to every issue as a comment and creates new
+issues for what the reviewer noticed but did not count as a finding.
 
 `gate` is the only status GitHub requires. Only `scripts/train.ts` sets it. Never set
 it by hand, and never re-create a pull request to get rid of a red one.
@@ -63,8 +66,11 @@ it by hand, and never re-create a pull request to get rid of a red one.
 - Lets the pull request that brings `main` into the line land through the queue of the
   line, which keeps the merge commit.
 
-Nobody uses `gh pr merge`. GitHub would accept it, but it skips review and approval.
-Only the run queues a pull request.
+Only the run queues a pull request, and nobody uses `gh pr merge`. The queue removes a
+pull request without the status `review` on its last commit. If it touches a critical
+path, it also needs the status `approval`. The run sets both. A pull request that somebody
+opened by hand lands through a build order with `pullRequest`: a builder takes it over,
+and the review follows as usual.
 
 **People** may comment on a pull request at any time. The run closes only the threads of
 the reviewer; what a person wrote, that person closes. The project lead reads open
@@ -78,13 +84,13 @@ queue. A GitHub App for the agents makes visible who wrote what.
 
 | You see | It means | Do |
 | --- | --- | --- |
-| `quick` red | Check, affected tests or proof failed | Builder: `gh run view <id> --log-failed` |
+| `quick` red | Check or affected tests failed | Builder: `gh run view <id> --log-failed` |
 | Pull request left the queue | It broke the train, or it conflicts with what landed before | Builder is woken: find the run with `gh run list --event merge_group`, bring in the target branch, fix |
 | `gate`: "The queue steering crashed" | The steering script failed, not the change | Dispatcher: read the job `plan` or `report`, file an issue |
 | Red train, and new runs of type `workflow_dispatch` | Every pull request of the train is tested on its own to find the culprit | Wait; the queue sorts itself |
 | Pull request of a line leaves the queue at once | A catch-up note is open | Line lead: answer the note |
-| Jobs stay "queued" | No runner with that label is free or online | Dispatcher: look at the runners before starting more |
-| In the queue for more than 20 minutes | GitHub gives up waiting for `gate` and removes it | Dispatcher: read the last `merge_group` run |
+| Jobs stay "queued" | No runner with that label is free or online | Dispatcher: look at the runners before starting more. If the runner is gone for good, end the run with `gh api -X POST repos/<repo>/actions/runs/<id>/force-cancel`; a normal cancel waits for the runner |
+| Leaves the queue although nothing is red | The full test took longer than the waiting time in the ruleset | Dispatcher: read the last `merge_group` run |
 
 A red `merge_group` run is not always about the pull request it is named after: the
 last one in the train tests for all. Read which file failed before you change code.

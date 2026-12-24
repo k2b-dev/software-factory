@@ -22,24 +22,28 @@ repositories really maintain the same script.
    tests. `train.ts` needs no change.
 3. List the critical paths in `factory.json`. Always include `factory.json`,
    `AGENTS.md`, `.github/**` and the scripts that decide what is tested.
-4. Write the short factory part of `AGENTS.md`: commands for check and affected
-   tests, who holds which seat, how a deploy works. Link to this skill, do not
-   repeat it.
-5. Copy `assets/ISSUE_TEMPLATE/` to `.github/ISSUE_TEMPLATE/`, fill in the links in
+   Set `"language": "de"` if people read German; the default is English.
+4. Write the short factory part of `AGENTS.md` from `assets/AGENTS.section.md`:
+   commands for check and affected tests, who holds which seat, how a deploy works. Link
+   to this skill, do not repeat it.
+5. Write the verification skill from `assets/verify-app.md` and follow it once
+   ([evidence.md](evidence.md#verification-skill)).
+6. Copy `assets/ISSUE_TEMPLATE/` to `.github/ISSUE_TEMPLATE/`, fill in the links in
    `config.yml`, and create the labels from the [issue guide](issues.md#labels). Translate the
    forms into the language of the people who file issues, but keep the label names.
-6. Register runners (below), then create the ruleset for `main`:
+7. Register runners (below), then create the ruleset for `main`:
    - required status `gate`, set only by `scripts/train.ts`;
    - merge queue with "Only merge non-failing pull requests" off, so that one full
-     test can count for the whole train;
+     test can count for the whole train, and with a waiting time well above the
+     duration of a full test;
    - no direct push, no force push, no deletion.
-7. For each line: a ruleset for `line/<name>` with the same queue, but merge method
+8. For each line: a ruleset for `line/<name>` with the same queue, but merge method
    **merge commit**. Create the label `catch-up` for catch-up notes.
-8. Register the folder as a project in T3 and turn on Workflows in Settings → Labs.
-9. Recommended: a GitHub App for the agents, so that everyone sees what an agent wrote
-   and what a person wrote.
-10. Prove it with small changes before real work: two pull requests in one train, a
-   train that breaks only when combined, a hotfix, a blocked line, an approval.
+9. Register the folder as a project in T3 and turn on Workflows in Settings → Labs.
+10. Recommended: a GitHub App for the agents, so that everyone sees what an agent wrote
+    and what a person wrote.
+11. Prove it with small changes before real work: two pull requests in one train, a
+    train that breaks only when combined, a hotfix, a blocked line, an approval.
 
 ## Runners
 
@@ -52,6 +56,8 @@ repositories really maintain the same script.
   reserved runners. Give every normal runner `train` and only a part of them `agent`.
 - The git host knows no priorities. Without a reserved runner, a hotfix waits behind
   a red train.
+- Runners of one machine may share test services. Give them a common folder for locks and
+  their own `/tmp`, so that they do not meet files of other users.
 - Every job starts clean and leaves nothing behind.
 
 ## What the git host does not do by itself
@@ -74,7 +80,9 @@ Then switch in one step, never rule by rule:
 1. **Collect** every old rule: `AGENTS.md`, skills, scripts, notes, state folders,
    scheduled tasks, and what running threads were told.
 2. **Decide** each one: taken over, rewritten, or dropped, with one reason. Business
-   rules are never dropped silently.
+   rules are never dropped silently. Drop the text of a rule that a test or a check
+   already enforces. Turn a rule into a check where this is possible with little effort.
+   Keep as text what requires judgment.
 3. **One pull request** removes the old text and adds the new. No transition rules,
    no "until now", no link to the old files.
 4. **New seats.** Project lead, contacts and dispatcher start in new threads with the new files and

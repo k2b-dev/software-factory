@@ -29,6 +29,7 @@ The following rules apply to every change:
 
 - It is added to the main branch only after the tests have passed.
 - It is reviewed by an agent that did not write it.
+- Evidence in the issue shows that it does what was requested.
 - If it affects a critical part of the software, such as payments or permissions, it
   needs additional approval.
 - It is deployed only with the consent of the product lead.
@@ -99,9 +100,9 @@ step. Cylinders are branches of the code.
    combined. A large change that cannot be added to the main branch step by step, such
    as a new user interface, is assigned to a line lead instead.
 4. **Build:** A builder implements the change in a separate copy of the code, runs the
-   relevant tests, and opens a pull request. A short video can show the result.
-5. **Review:** The reviewer is a different agent than the builder and comments on
-   problems directly in the code. The builder responds to each comment and corrects the
+   relevant tests, records evidence, and opens a pull request.
+5. **Review:** The reviewer is a different agent than the builder, tries out the change,
+   and comments on problems directly in the code. The builder responds to each comment and corrects the
    change where necessary. Critical changes also need the approval of the project lead.
 6. **Full test:** Pull requests enter a queue in which several of them are tested
    together to save time. If the test fails, the pull request that caused the failure
@@ -119,6 +120,23 @@ any other change, but is added to the line instead of the main branch. The line 
 regularly transfers changes from the main branch to the line, so that both remain
 compatible. When the large change is complete, the line is tested again and added to
 the main branch.
+
+## Evidence
+
+Every change is documented with evidence that people can check without reading code. The
+kind of evidence depends on the change:
+
+- a video or a picture for visible changes
+- the same steps before and after the change for bugs
+- measurements of both versions for performance improvements
+- real output for interfaces and background jobs
+
+After the change has been added to the main branch, the evidence is attached to the
+issue together with the result for each requirement. The factory defines which evidence
+is needed. Each repository describes in its own verification skill how to operate the
+software and record the evidence. The
+[evidence guide](skills/software-factory/references/evidence.md) contains the details and
+a template.
 
 ## Issues
 
@@ -171,6 +189,8 @@ the [setup guide](skills/software-factory/references/setup.md). The templates us
   and solutions to common problems
 - [Issue guide](skills/software-factory/references/issues.md): writing, checking and
   preparing issues
+- [Evidence guide](skills/software-factory/references/evidence.md): showing that a change
+  works
 - [Setup guide](skills/software-factory/references/setup.md): new repositories and
   migration from an existing process
 
@@ -184,6 +204,8 @@ the [setup guide](skills/software-factory/references/setup.md). The templates us
 ## Acknowledgements
 
 The format of the glossary is based on
-[Matt Pocock's skills](https://github.com/mattpocock/skills).
+[Matt Pocock's skills](https://github.com/mattpocock/skills). The verification skill and
+several review rules are based on ideas from
+[pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan.
 
 Licensed under the [MIT License](LICENSE).
