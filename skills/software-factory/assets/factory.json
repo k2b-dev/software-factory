@@ -1,0 +1,4 @@
+{
+  "critical": ["factory.json", "AGENTS.md", ".github/**", "scripts/**"],
+  "proof": "devstation-project"
+}

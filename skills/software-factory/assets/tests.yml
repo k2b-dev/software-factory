@@ -1,0 +1,138 @@
+# Our test VMs fetch these jobs themselves. Labels of the runners:
+#   agent   quick tests of a pull request
+#   train   full test of a train; every runner except the reserved ones, so agents can never occupy every place
+#   hotfix  reserved: tests of a hotfix (branch hotfix/…) and the short jobs that steer the queue
+# main and every line require the commit status "gate", which only scripts/train.ts sets.
+name: Tests
+
+on:
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+    inputs:
+      files:
+        description: Test files, separated by spaces
+      sha:
+        description: Commit of a red train that needs its own full test
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+  statuses: write
+  actions: write
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || inputs.sha || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TOKEN: ${{ github.token }}
+  BASE_REF: ${{ github.event.merge_group.base_ref || github.ref }}
+  TEST_SHA: ${{ inputs.sha || github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  quick:
+    if: github.event_name == 'pull_request'
+    runs-on: [self-hosted, "${{ startsWith(github.head_ref, 'hotfix/') && 'hotfix' || 'agent' }}"]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun scripts/train.ts check
+      - run: bun scripts/tests.ts affected "$BASE"
+        env:
+          BASE: origin/${{ github.base_ref }}
+      # A line lands on main only when every hotfix of main was dealt with there.
+      - if: startsWith(github.head_ref, 'line/') && github.base_ref == 'main'
+        run: |
+          curl -fsS -H "Authorization: Bearer $TOKEN" "$API/issues?state=open&labels=catch-up&per_page=100" >open.json
+          if grep -F "on $LINE\"" open.json; then echo "Open catch-up note for $LINE"; exit 1; fi
+        env:
+          API: ${{ github.api_url }}/repos/${{ github.repository }}
+          LINE: ${{ github.head_ref }}
+      - run: bun run proof
+      - uses: actions/upload-artifact@v4
+        with: { name: proof, path: proof/out, retention-days: 14 }
+
+  chosen:
+    if: inputs.files
+    runs-on: [self-hosted, agent]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: bun install --frozen-lockfile
+      - run: xargs bun scripts/tests.ts files <<<"$FILES"
+        env:
+          FILES: ${{ inputs.files }}
+
+  plan:
+    if: github.event_name == 'merge_group' || inputs.sha
+    runs-on: [self-hosted, hotfix]
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: write
+      statuses: write
+      actions: write
+    outputs:
+      role: ${{ steps.role.outputs.role || 'lead' }}
+      place: ${{ steps.role.outputs.place || 'train' }}
+      packets: ${{ steps.packets.outputs.packets }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, ref: "${{ env.TEST_SHA }}" }
+      - id: role
+        if: github.event_name == 'merge_group'
+        run: bun scripts/train.ts plan
+      - id: packets
+        run: echo "packets=$(bun scripts/tests.ts packets 2 $BASE)" >>"$GITHUB_OUTPUT"
+        env:
+          BASE: ${{ steps.role.outputs.place == 'hotfix' && github.event.merge_group.base_sha || '' }}
+
+  full:
+    needs: plan
+    if: needs.plan.outputs.role == 'lead'
+    runs-on: [self-hosted, "${{ needs.plan.outputs.place }}"]
+    timeout-minutes: 10
+    strategy:
+      fail-fast: true
+      matrix:
+        files: ${{ fromJSON(needs.plan.outputs.packets) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.TEST_SHA }}" }
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: xargs bun scripts/tests.ts files <<<"$FILES"
+        env:
+          FILES: ${{ matrix.files }}
+
+  # Riding along: no report. The last one of the train reports for it.
+  report:
+    needs: [quick, plan, full]
+    if: always() && !inputs.files && needs.plan.outputs.role != 'ride'
+    runs-on: [self-hosted, hotfix]
+    timeout-minutes: 3
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: write
+      statuses: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, ref: "${{ env.TEST_SHA }}" }
+      - run: bun scripts/train.ts report "$RESULT"
+        env:
+          RESULT: ${{ github.event_name == 'pull_request' && needs.quick.result || needs.full.result }}
+      # Without a status the pull request would hang in the queue until the timeout.
+      - if: failure()
+        run: >-
+          curl -fsS -X POST -H "Authorization: Bearer $TOKEN" "$API/statuses/$TEST_SHA"
+          -d '{"context":"gate","state":"failure","description":"The queue steering crashed"}'
+        env:
+          API: ${{ github.api_url }}/repos/${{ github.repository }}

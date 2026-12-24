@@ -1,0 +1,81 @@
+# Set up the factory
+
+## What lives where
+
+| Place | Holds |
+| --- | --- |
+| This skill | Rules and terms for every repository, templates in `assets/` |
+| `~/.t3/workflows/factory.ts` | The run itself; one copy per machine, template `assets/factory.ts` |
+| The repository | `factory.json`, `AGENTS.md`, `.github/workflows/tests.yml`, `scripts/train.ts`, `scripts/tests.ts` |
+| The git host | Queue, required status, runners |
+
+Files in the repository are copies on purpose: the git host reads them there, and a
+change to them is reviewed like code. Extract a shared package only when several
+repositories really maintain the same script.
+
+## New repository
+
+1. **Tests first.** The full test must be reliable and split into packets of about
+   10 minutes. A flaky test stops every train, so fix or remove it before this step.
+2. Copy `assets/tests.yml`, `assets/train.ts`, `assets/tests.ts` and
+   `assets/factory.json`. Adapt `tests.ts` to the way the repository finds affected
+   tests. `train.ts` needs no change.
+3. List the critical paths in `factory.json`. Always include `factory.json`,
+   `AGENTS.md`, `.github/**` and the scripts that decide what is tested.
+4. Write the short factory part of `AGENTS.md`: commands for check and affected
+   tests, who holds which seat, how a deploy works. Link to this skill, do not
+   repeat it.
+5. Register runners (below), then create the ruleset for `main`:
+   - required status `gate`, set only by `scripts/train.ts`;
+   - merge queue with "Only merge non-failing pull requests" off, so that one full
+     test can count for the whole train;
+   - no direct push, no force push, no deletion.
+6. For each line: a ruleset for `line/<name>` with the same queue, but merge method
+   **merge commit**. Create the label `catch-up` for catch-up notes.
+7. Register the folder as a project in T3 and turn on Workflows in Settings → Labs.
+8. Prove it with small changes before real work: two pull requests in one train, a
+   train that breaks only when combined, a hotfix, a blocked line, an approval.
+
+## Runners
+
+- Runner software of the git host, as a service under its own user, with limits for
+  CPU and memory. No agent runs there.
+- Register once per organization, not per repository. Private repositories only: in
+  a public one, a stranger's pull request could run code on the machine. Public
+  repositories use the runners of the git host.
+- Labels: `agent` for the tests of pull requests, `train` for full tests, `hotfix` for
+  reserved runners. Give every normal runner `train` and only a part of them `agent`.
+- The git host knows no priorities. Without a reserved runner, a hotfix waits behind
+  a red train.
+- Every job starts clean and leaves nothing behind.
+
+## What the git host does not do by itself
+
+Learned in the trial; `train.ts` handles all of it:
+
+- It starts one full test per pull request in the queue. Only the last one may test,
+  and it reports for the train.
+- It keeps a red pull request in the queue as long as a later one could turn green.
+- A commit keeps its status on every branch. The head of a line is already green, so
+  the block by catch-up notes must run inside the queue.
+- It closes issues only when a change reaches the default branch. On a line they stay
+  open with the state "on the line".
+
+## Replace an older way of working
+
+Run both side by side first: the new way tests real changes and lands nothing.
+Then switch in one step, never rule by rule:
+
+1. **Collect** every old rule: `AGENTS.md`, skills, scripts, notes, state folders,
+   scheduled tasks, and what running threads were told.
+2. **Decide** each one: taken over, rewritten, or dropped, with one reason. Business
+   rules are never dropped silently.
+3. **One pull request** removes the old text and adds the new. No transition rules,
+   no "until now", no link to the old files.
+4. **New seats.** Project lead, contacts and dispatcher start in new threads with the new files and
+   a list of open work. They do not read the old threads.
+5. **Hand over.** The old seats finish or hand over what is running, then their
+   threads are archived and the old programs switched off. Old files go to an
+   archive outside the reach of agents.
+6. **Check.** A fresh agent searches for old terms, paths and rules, and answers
+   five everyday questions using only the new files.
