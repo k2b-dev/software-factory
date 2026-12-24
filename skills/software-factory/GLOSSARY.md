@@ -10,16 +10,20 @@ glossary and does not redefine these.
 The part of the product one **client** speaks for. Every issue belongs to one area.
 _Avoid_: module, department, domain
 
-**Wish** (Wunsch):
-What a **client** says, before it is an **issue**.
-_Avoid_: requirement, ticket, request
+**Request** (Anforderung):
+What a **client** asks for, before it is an **issue**.
+_Avoid_: wish, requirement, ticket
 
 ## Work
 
 **Issue** (Issue):
-One wish or defect, described by what a person notices. The issue list is the only
+One feature request or bug, described by what a person notices. The issue list is the only
 list of work.
 _Avoid_: ticket, task, card, Aufgabe
+
+**Bug** (Fehler):
+Something does not work as expected.
+_Avoid_: defect, incident
 
 **Brief** (Baubeschreibung):
 The part of an **issue** that says what a person can do afterwards and how to check it.
@@ -116,12 +120,12 @@ A setting that keeps new code on `main` off for users, with an end date.
 _Avoid_: flag, toggle, feature flag
 
 **Hotfix** (Hotfix):
-The smallest fix for a defect that is live and urgent, on a branch `hotfix/<name>`.
-_Avoid_: quick fix, urgent task; not every urgent wish is a hotfix
+The smallest fix for a bug that is live and urgent, on a branch `hotfix/<name>`.
+_Avoid_: quick fix, urgent task; not every urgent request is a hotfix
 
 **Catch-up note** (Nachzieh-Zettel):
 A marked entry in the issue list that keeps a **line** from landing until a **hotfix**
-was dealt with there. It is not a wish and has no state besides open and closed.
+was dealt with there. It is not a request and has no state besides open and closed.
 _Avoid_: backport, follow-up
 
 ## Consent

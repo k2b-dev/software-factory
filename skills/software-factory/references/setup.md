@@ -26,7 +26,7 @@ repositories really maintain the same script.
    tests, who holds which seat, how a deploy works. Link to this skill, do not
    repeat it.
 5. Copy `assets/ISSUE_TEMPLATE/` to `.github/ISSUE_TEMPLATE/`, fill in the links in
-   `config.yml`, and create the labels from [issues.md](issues.md#labels). Translate the
+   `config.yml`, and create the labels from the [issue guide](issues.md#labels). Translate the
    forms into the language of the people who file issues, but keep the label names.
 6. Register runners (below), then create the ruleset for `main`:
    - required status `gate`, set only by `scripts/train.ts`;
