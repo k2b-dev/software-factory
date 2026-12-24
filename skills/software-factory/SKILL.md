@@ -75,6 +75,8 @@ directly. Add a contact when another person gives regular input.
    information. It records the **evidence** that the kind of change needs
    ([references/evidence.md](references/evidence.md)). Before opening the pull request,
    the builder reads the whole diff once as a stranger would and fixes what it finds.
+   If it hands in unfinished work, the run sends it back once and then asks the
+   dispatcher. The issue keeps the label `ready` and gets no comment.
 4. The **reviewer** gets the pull request cold and tries out every acceptance
    criterion. See [Review](#review) for what counts as a finding. Findings appear
    on the pull request, at the line they are about. The builder checks each one against

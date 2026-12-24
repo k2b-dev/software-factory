@@ -9,6 +9,10 @@
 | The repository | `factory.json`, `AGENTS.md`, `.github/workflows/tests.yml`, `scripts/train.ts`, `scripts/tests.ts` |
 | The git host | Queue, required status, runners |
 
+T3 Code takes a new version of the workflow file only when no run needs the old one. To
+use it at once, keep the old file next to it, for example as `factory-v11.ts`, and delete
+that file when its last run has ended. New runs start with the highest version.
+
 Files in the repository are copies on purpose: the git host reads them there, and a
 change to them is reviewed like code. Extract a shared package only when several
 repositories really maintain the same script.
