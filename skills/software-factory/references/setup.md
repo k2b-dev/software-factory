@@ -41,7 +41,11 @@ repositories really maintain the same script.
    **merge commit**. Create the label `catch-up` for catch-up notes.
 9. Register the folder as a project in T3 and turn on Workflows in Settings → Labs.
 10. Recommended: a GitHub App for the agents, so that everyone sees what an agent wrote
-    and what a person wrote.
+    and what a person wrote. Put a command `gh-agent` in the PATH that calls `gh` with a
+    token of the App and fails without one, and set `"gh": "gh-agent"` in `factory.json`.
+    The project lead then writes the briefs with `gh-agent` too. The App needs write
+    access to contents, issues, pull requests and commit statuses, and read access to
+    checks and actions.
 11. Prove it with small changes before real work: two pull requests in one train, a
     train that breaks only when combined, a hotfix, a blocked line, an approval.
 

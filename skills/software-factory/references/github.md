@@ -11,7 +11,7 @@ order forward. The **GitHub workflow** (`tests.yml`) only tests and steers the q
 
 | # | What happens | Who does it | Where to look |
 | --- | --- | --- | --- |
-| 1 | Reads `factory.json` from `main` and the issues; stops if one is not `ready` | Run | `t3 workflow show <run>` |
+| 1 | Reads `factory.json` from `main` and the issues; stops if one is not `ready`, or if its newest brief is from an account without write access | Run | `t3 workflow show <run>` |
 | 2 | Branch, commits, one pull request to the target branch | Builder | `gh pr view <n>` |
 | 3 | GitHub starts the job `quick`: check, affected tests, evidence | Agent runner | `gh pr checks <n>` |
 | 4 | Job `report` sets the commit status `gate` | Reserved runner | `gh pr checks <n>` |
@@ -78,7 +78,7 @@ threads before an approval.
 
 Agents and people often share one GitHub account. GitHub then refuses a formal
 "approve" on the own pull request, so reviews appear as comments and `gate` guards the
-queue. A GitHub App for the agents makes visible who wrote what.
+queue. A GitHub App for the agents makes visible who wrote what ([setup.md](setup.md), step 10).
 
 ## When something is red or stuck
 
