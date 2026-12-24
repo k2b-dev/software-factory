@@ -38,11 +38,11 @@ const Order = Schema.Struct({
 });
 const Built = Schema.Struct({ number: Schema.Number, url: Schema.String, branch: Schema.String, folder: Schema.String, summary: Schema.String });
 const Finding = Schema.Struct({ file: Schema.optional(Schema.String), line: Schema.optional(Schema.Number), text: Schema.String });
-const Review = Schema.Struct({ approved: Schema.Boolean, findings: Schema.Array(Finding), folder: Schema.String });
+const Review = Schema.Struct({ approved: Schema.Boolean, findings: Schema.Array(Finding), summary: Schema.String, folder: Schema.String });
 
 workflow(
   "factory",
-  { version: 5, payload: Order, concurrency: 6, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 6, payload: Order, concurrency: 6, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -129,7 +129,7 @@ workflow(
         title: `Review ${names}, round ${round}`,
         timeout: "30 minutes",
         returns: Review,
-        brief: `Review pull request ${built.value.url} in ${repo} as an independent reviewer. You did not write it. Check out commit ${sha} detached, read AGENTS.md and the issues ${names}. Build order from the dispatcher:\n${order.order}\n\nLook for real defects: wrong behavior, missing parts of the issues, security, needless complexity, a test that proves nothing, a proof that does not show the change. Try the behavior, do not only read. Ignore taste. Change nothing, push nothing, do not comment on GitHub yourself, start no subagents. If the pull request already has review threads, read the answers first; repeat a finding only if the answer does not hold. "approved" is true only without findings. Each finding is one problem: what goes wrong, when, and why it matters, in plain words, with "file" and "line" of the new version if it belongs to a place in the diff. "folder" is the absolute path of your worktree.`,
+        brief: `Review pull request ${built.value.url} in ${repo} as an independent reviewer. You did not write it. Check out commit ${sha} detached, read AGENTS.md and the issues ${names}. Build order from the dispatcher:\n${order.order}\n\nLook for real problems: wrong behavior, missing parts of the issues, security, needless complexity, a test that proves nothing, a proof that does not show the change. Try the behavior, do not only read. Ignore taste. Change nothing, push nothing, do not comment on GitHub yourself, start no subagents. If the pull request already has review threads, read the answers first; repeat a finding only if the answer does not hold. "approved" is true only without findings. Each finding is one problem: what goes wrong, when, and why it matters, in plain words, with "file" and "line" of the new version if it belongs to a place in the diff. "summary" is one sentence, in the language of the pull request: what this commit changes for the person using the app. "folder" is the absolute path of your worktree.`,
       });
       folders.push(review.value.folder);
       if (!review.value.approved) {
@@ -207,7 +207,7 @@ workflow(
       if (order.critical || touched.length > 0) {
         const answer = yield* ask(`approve-${round}`, {
           kind: "approve",
-          title: `Land ${names}? ${built.value.summary}${touched.length > 0 ? ` Critical: ${touched.slice(0, 5).join(", ")}` : ""}`,
+          title: `Land ${names}? ${review.value.summary}${touched.length > 0 ? ` Critical: ${touched.slice(0, 5).join(", ")}` : ""}`,
           choices: ["Land", "Do not land"],
           links: [{ label: "PR", url: built.value.url }, ...(proof ? [{ label: "Proof", url: proof }] : [])],
         });

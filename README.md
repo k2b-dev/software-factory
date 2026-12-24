@@ -37,91 +37,88 @@ All other rules are written instructions, which can be adapted to each project. 
 is enforced by a program only if agents have violated it before or if a single
 violation could cause serious damage.
 
-## Roles
+## Roles and process
+
+The diagram shows the steps from a request to its deployment and who is responsible
+for each step.
 
 ```mermaid
-%%{init: {"flowchart": {"subGraphTitleMargin": {"top": 6, "bottom": 14}}}}%%
+%%{init: {"flowchart": {"wrappingWidth": 340, "nodeSpacing": 40, "rankSpacing": 38, "subGraphTitleMargin": {"top": 4, "bottom": 10}}}}%%
 flowchart TD
     subgraph OPT["Optional: additional clients"]
-        C1(["<b>Client</b><br/>e.g. office"])
-        C2(["<b>Client</b><br/>e.g. online shop"])
-        K1["<b>Contact</b>"]
-        K2["<b>Contact</b>"]
-        C1 <--> K1
-        C2 <--> K2
+        C(["<b>Client</b><br/>requests a change in one area"])
+        K["<b>Contact</b><br/>clarifies the request with the client"]
+        C <--> K
     end
-    PL(["<b>Product lead</b>"])
-    P["<b>Project lead</b>"]
-    D["<b>Dispatcher</b>"]
-    L["<b>Line lead</b>"]
-    B["<b>Builder</b>"]
-    R["<b>Reviewer</b>"]
+    PL(["1. Request<br/><b>Product lead</b><br/>decides what is developed"])
+    P["2. Issue<br/><b>Project lead</b><br/>checks requests and prepares issues"]
+    D["3. Planning<br/><b>Dispatcher</b><br/>decides when an issue is developed"]
+    B["4. Build<br/><b>Builder</b><br/>implements the change"]
+    R["5. Review<br/><b>Reviewer</b><br/>examines the change"]
+    Q["6. Full test<br/><b>Merge queue</b><br/>tests several changes together"]
+    M[("<b>Main branch</b><br/>contains all accepted changes")]
+    G(["7. Deployment<br/><b>Product lead</b> decides,<br/><b>project lead</b> carries it out"])
 
-    K1 <--> P
-    K2 <--> P
+    subgraph LINE[" "]
+        L["Planning<br/><b>Line lead</b><br/>divides a large change into smaller ones"]
+        X["Build, review and full test<br/><b>Builder, reviewer, merge queue</b><br/>repeated for each smaller change"]
+        LB[("<b>Line</b><br/>separate branch for the large change")]
+        L --> X --> LB
+    end
+
+    K <--> P
     PL <--> P
-    P --> D
-    P --> L
-    D --> B
-    L --> B
-    B <--> R
+    P -->|most changes| D --> B --> R --> Q --> M --> G
+    R -.->|problems found| B
+    Q -.->|test failed| B
+    P -->|large changes| L
+    LB -->|when complete| Q
 
     classDef default fill:transparent,stroke:#8b949e,stroke-width:1px
     classDef person fill:transparent,stroke:#2f81f7,stroke-width:2px
-    class PL,C1,C2 person
-    style OPT fill:transparent,stroke:#8b949e,stroke-dasharray:5 5
+    classDef auto fill:transparent,stroke:#3fb950,stroke-width:2px
+    classDef group fill:transparent,stroke:#8b949e,stroke-dasharray:4 4
+    class PL,C,G person
+    class Q auto
+    class OPT,LINE group
     linkStyle default stroke:#8b949e,stroke-width:1px
 ```
 
-Blue outlines mark people. All other roles are held by agents.
+Blue outlines mark people, grey boxes mark agents, and the green box marks an automated
+step. Cylinders are branches of the code.
 
-| Role | Responsibility |
-| --- | --- |
-| **Product lead** | Decides on the direction of the product and on every deployment |
-| **Client** (optional) | Submits requests for one area of the product |
-| **Contact** (optional) | Communicates with one client and records their requests as issues |
-| **Project lead** | Checks all requests for conflicts, prepares issues for development, approves critical changes |
-| **Dispatcher** | Decides when issues are worked on and which are combined |
-| **Line lead** | Coordinates a large change that is developed separately over a longer period |
-| **Builder** | Implements a change and tests it |
-| **Reviewer** | Examines the change and reports problems |
-
-In a small project, the product lead communicates directly with the project lead, and
-the optional roles are not needed. If several people submit requests, each of them is
-responsible for one area and has their own contact.
-
-Clients can make decisions that affect only their own area. The product lead decides
-on everything that affects other areas, on major or critical changes, and on
-conflicting requests.
-
-## From request to deployment
-
-```mermaid
-flowchart LR
-    I[Issue] --> B[Build] --> R[Review] --> Q[Full test] --> M[Main branch] --> V[Deployment]
-    R -.->|problems found| B
-    Q -.->|test failed| B
-
-    classDef default fill:transparent,stroke:#8b949e,stroke-width:1px
-    linkStyle default stroke:#8b949e,stroke-width:1px
-```
-
-1. **Issue:** An agent clarifies the request with the client and records it as an issue
-   on GitHub. The project lead marks the issue as ready once it contains all the
-   information needed for development.
-2. **Build:** A builder implements the change in a separate copy of the code, runs the
+1. **Request:** In a small project, the product lead communicates directly with the
+   project lead. If several people submit requests, each of them is a client with their
+   own area and their own contact. Clients can make decisions that affect only their
+   area. The product lead decides on everything else, including major or critical
+   changes and conflicting requests.
+2. **Issue:** The request is recorded as an issue on GitHub. The project lead compares
+   it with other requests and marks it as ready once it contains all the information
+   needed for development.
+3. **Planning:** The dispatcher decides when an issue is developed and which issues are
+   combined. A large change that cannot be added to the main branch step by step, such
+   as a new user interface, is assigned to a line lead instead.
+4. **Build:** A builder implements the change in a separate copy of the code, runs the
    relevant tests, and opens a pull request. A short video can show the result.
-3. **Review:** A second agent examines the pull request and comments on problems
-   directly in the code. The builder responds to each comment and corrects the change
-   where necessary.
-4. **Full test:** Approved pull requests enter a queue. Several of them are tested
+5. **Review:** The reviewer is a different agent than the builder and comments on
+   problems directly in the code. The builder responds to each comment and corrects the
+   change where necessary. Critical changes also need the approval of the project lead.
+6. **Full test:** Pull requests enter a queue in which several of them are tested
    together to save time. If the test fails, the pull request that caused the failure
-   is removed and returned to its builder.
-5. **Main branch:** Pull requests that pass the full test are added to the main branch.
-6. **Deployment:** The product lead decides when the new version is made available to
-   users.
+   is removed and returned to its builder. The others are added to the main branch.
+7. **Deployment:** The product lead decides when the new version is made available to
+   users. The project lead then carries out the deployment.
 
 Urgent bug fixes follow the same steps with a shorter test and priority in the queue.
+
+### Large changes
+
+A large change is developed on a separate branch, called a line. The line lead divides
+it into smaller changes. Each of them is built, reviewed and tested in the same way as
+any other change, but is added to the line instead of the main branch. The line lead
+regularly transfers changes from the main branch to the line, so that both remain
+compatible. When the large change is complete, the line is tested again and added to
+the main branch.
 
 ## Issues
 
