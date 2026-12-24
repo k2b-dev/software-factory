@@ -25,15 +25,20 @@ repositories really maintain the same script.
 4. Write the short factory part of `AGENTS.md`: commands for check and affected
    tests, who holds which seat, how a deploy works. Link to this skill, do not
    repeat it.
-5. Register runners (below), then create the ruleset for `main`:
+5. Copy `assets/ISSUE_TEMPLATE/` to `.github/ISSUE_TEMPLATE/`, fill in the links in
+   `config.yml`, and create the labels from [issues.md](issues.md#labels). Translate the
+   forms into the language of the people who file issues, but keep the label names.
+6. Register runners (below), then create the ruleset for `main`:
    - required status `gate`, set only by `scripts/train.ts`;
    - merge queue with "Only merge non-failing pull requests" off, so that one full
      test can count for the whole train;
    - no direct push, no force push, no deletion.
-6. For each line: a ruleset for `line/<name>` with the same queue, but merge method
+7. For each line: a ruleset for `line/<name>` with the same queue, but merge method
    **merge commit**. Create the label `catch-up` for catch-up notes.
-7. Register the folder as a project in T3 and turn on Workflows in Settings → Labs.
-8. Prove it with small changes before real work: two pull requests in one train, a
+8. Register the folder as a project in T3 and turn on Workflows in Settings → Labs.
+9. Recommended: a GitHub App for the agents, so that everyone sees what an agent wrote
+   and what a person wrote.
+10. Prove it with small changes before real work: two pull requests in one train, a
    train that breaks only when combined, a hotfix, a blocked line, an approval.
 
 ## Runners

@@ -21,6 +21,15 @@ One wish or defect, described by what a person notices. The issue list is the on
 list of work.
 _Avoid_: ticket, task, card, Aufgabe
 
+**Brief** (Baubeschreibung):
+The part of an **issue** that says what a person can do afterwards and how to check it.
+The project lead writes it. The original text stays untouched.
+_Avoid_: spec, concept, plan
+
+**Ready** (baureif):
+An **issue** whose **brief** is complete, so that a stranger could build it.
+_Avoid_: approved, triaged, freigegeben
+
 **Build order** (Bauauftrag):
 The dispatcher's instruction for one **run**: one or more **issues**, the target and
 how thorough.
@@ -40,6 +49,10 @@ A change that needs **approval**, because it touches a path listed in `factory.j
 or because someone calls it critical. Everyone may raise a change to critical, only
 the project lead may lower it.
 _Avoid_: sensitive, risky, special case
+
+**Finding** (Befund):
+One real problem a reviewer found, written on the **pull request**.
+_Avoid_: remark, nitpick, comment
 
 **Proof** (Beweis):
 A short video or picture that shows the change working for a person.
@@ -131,7 +144,7 @@ _Avoid_: approval, green light
 
 An issue moves through these states and no others:
 
-**planned** (geplant) → **building** (im Bau) → **in review** (im Review) →
+**new** (neu) → **ready** (baureif) → **building** (im Bau) → **in review** (im Review) →
 **in the queue** (in der Schlange) → **landed** (gelandet) → **live** (live).
 Work on a line has one more state before landed: **on the line** (auf der Linie). It
 counts as landed when the line lands on `main`.

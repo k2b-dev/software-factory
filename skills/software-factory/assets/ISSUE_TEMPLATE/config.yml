@@ -1,0 +1,9 @@
+# Replace OWNER/REPO.
+blank_issues_enabled: false
+contact_links:
+  - name: I have a question
+    url: https://github.com/OWNER/REPO/discussions
+    about: Ask in Discussions. Issues are for defects and wishes.
+  - name: I found a security problem
+    url: https://github.com/OWNER/REPO/security/advisories/new
+    about: Please report it privately.

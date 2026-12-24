@@ -1,0 +1,24 @@
+name: I have a wish
+description: Something that should be possible, or better than today.
+labels: [wish, new]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want to get done?
+      description: Describe your goal rather than a solution. That often leads to a better one.
+      placeholder: Customers call and tell me only their phone number. I want to find their order while they are still talking.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+      description: What is slow or annoying about it, and how often does it happen?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Do you already have an idea?
+      description: Optional. A sketch, a picture, or another product that does it well.

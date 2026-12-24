@@ -24,6 +24,23 @@ The factory solves this with three ideas:
   makes sure that untested work does not land.
 - **People decide only what people should decide:** what is wanted, and what goes live.
 
+## Much freedom, few fixed rules
+
+Agents have become good enough that a strict, hard-coded process mostly gets in their
+way. So the factory is a frame, not a script. It is **loose where agents are good and
+strict where mistakes are expensive:**
+
+| Agents decide | Fixed for everyone |
+| --- | --- |
+| How to solve a problem and how much to research first | Untested work does not land |
+| What to build next, and what belongs together | Nobody reviews their own work |
+| What a reviewer tries out | Critical changes need an approval |
+| How to talk with each person | Nothing goes live without a go |
+
+The rules are plain text that agents read, and you can change them the same way you
+change code. We turn a rule into a program only after an agent has really broken it, or
+if breaking it once would be too much.
+
 ## Who does what
 
 ```mermaid
@@ -59,7 +76,7 @@ Rounded boxes with a thick border are people, all others are agents.
 - **One person is enough to start.** The product lead then talks to the project lead
   directly, without contacts.
 - **More people join as clients.** Each has an area and their own contact, which speaks
-  their language and tells them when a wish is planned, declined or live.
+  their language and tells them when a wish is ready, declined or live.
 - **When two wishes conflict,** the project lead shows both sides with a
   recommendation. The product lead decides.
 
@@ -81,12 +98,23 @@ flowchart LR
 2. **Build:** An agent makes the change in its own copy of the code and proves it with
    tests and a short video.
 3. **Review:** A second agent, which did not write the change, tries to find problems.
-   Changes to critical parts, such as money or permissions, need an extra approval.
+   It writes them next to the code on GitHub, and the builder answers there. Changes to critical parts, such as money or permissions, need an extra approval.
 4. **Queue:** Finished changes line up. Several share one full test, like cars of a
    train. If the train fails, only the change that caused it is taken out.
 5. **Live:** The product lead gives the go. Until then, nothing reaches the users.
 
 An urgent fix takes the same way, but with its own fast lane.
+
+## Anyone can file an issue
+
+You do not have to know the roles to take part. Colleagues, customers, and strangers on
+GitHub all use the same two short forms: _Something does not work_ and _I have a wish_.
+
+An issue is a message, not an order: filing one never starts any work. An agent checks
+whether it is known, true, and clear, and asks if something is missing. Then the person
+responsible for that area decides whether it is wanted. Only after that is it marked
+`ready` and can be built. The answers stay in the issue, so everyone can see where it
+stands.
 
 ## What runs where
 
@@ -128,6 +156,7 @@ files.
 | know the rules for every role | [The skill](skills/software-factory/SKILL.md) |
 | look up a word | [Glossary](skills/software-factory/GLOSSARY.md), with the German terms |
 | understand what happens on GitHub | [How it works with GitHub](skills/software-factory/references/github.md) |
+| write good issues, or deal with those from outside | [Good issues](skills/software-factory/references/issues.md) |
 | set it up or replace an older way of working | [Setup](skills/software-factory/references/setup.md) |
 
 ## Limits
