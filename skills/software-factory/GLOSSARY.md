@@ -142,8 +142,8 @@ question. Kept in the issue with its date.
 _Avoid_: feedback, assumption
 
 **Approval** (Freigabe):
-The project lead's consent that a **critical change** may land. Counts for exactly one
-commit.
+The consent that a **critical change** may land, given by the approver, or by the project
+lead if a question is open. Counts for exactly one commit.
 _Avoid_: go, sign-off, OK
 
 **Go** (Go):

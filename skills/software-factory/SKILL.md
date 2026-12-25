@@ -27,11 +27,12 @@ the name in brackets when you write German.
 | **Product lead** (Produktleitung) | one person | Direction of the product, everything beyond one area, major and critical changes, conflicting requests, every deploy | |
 | **Client** (Fachbereich) | any number of people | Requests and business questions that affect only their own **area** | Decides on other areas or on major or critical changes |
 | **Contact** (Teilprojektleitung) | one agent per client | What their client means, how to ask them | Promises a date, settles a conflict with another area, starts runs |
-| **Project lead** (Projektleitung) | one agent | Which requests are built, how they fit together, approval of critical changes; asks for the go and has the deploy done | Builds, starts runs, passes on a yes nobody gave, prepares issues that need no decision |
+| **Project lead** (Projektleitung) | one agent | Which requests are built, how they fit together, every doubt about a critical change; asks for the go and has the deploy done | Builds, starts runs, passes on a yes nobody gave, prepares issues that need no decision |
 | **Dispatcher** (Bauleitung) | one agent | What comes next, which issues form one build order, how thorough, when enough is running; makes issues ready that need no decision | Decides business questions, approves critical changes, deploys |
 | **Line lead** (Linienleitung) | one agent per line | How one line is cut into build orders and keeps up with `main` | Goes around the queue, closes a catch-up note without an answer |
 | **Builder** (Bauagent) | one agent per run | How the build order is solved | Lands anything, widens the build order, starts other agents |
 | **Reviewer** (Reviewagent) | one agent per review | Whether a pull request has real problems | Changes the pull request, reviews their own work |
+| **Approver** (Freigabeagent) | one agent per critical change | Whether a critical change without open questions may land | Builds or reviews the same change, decides in doubt |
 
 There is one project lead and one dispatcher per repository. The project lead does the
 deploy unless `AGENTS.md` names another seat for it.
@@ -68,8 +69,9 @@ directly. Add a contact when another person gives regular input.
    The **dispatcher** or the **line lead** may do this alone only if it is already
    settled that the change is wanted: a reproduced bug that breaks a written rule or an
    earlier decision, which the brief names, or work on tests, tools and documentation
-   that no user notices. Everything that gives users something new or different, and
-   every doubt, goes to the project lead.
+   that no user notices. Everything that gives users something new or different, every
+   doubt and every contradiction between rules or decisions goes to the project lead,
+   who asks the product lead if it stays open.
    How: [references/issues.md](references/issues.md).
 2. The **dispatcher** picks the issues, writes the build order and starts one run:
    `t3 workflow start factory --key <short-name> --input '<json>'`.
@@ -88,8 +90,15 @@ directly. Add a contact when another person gives regular input.
    the code and answers in its thread: fixed in which commit, or why it is no problem.
    Changed code needs a new review. If only the newest target branch was merged in and
    the change itself is the same, the review still counts.
-5. A **critical change** waits for the project lead's approval of exactly this commit.
-   The run asks for it and shows why the reviewer considers the change safe.
+5. A **critical change** needs approval of exactly this commit. The run starts an
+   **approver**: a fresh agent that reads the whole diff and tries to refute why the
+   reviewer considers the change safe. It asks the **project lead** if
+   - a doubt remains, or it could not prove that the change is safe;
+   - rules, issues or earlier decisions contradict each other;
+   - a business rule changes and no decision in the issue says so;
+   - someone gets more rights or access;
+   - a migration changes or deletes existing data;
+   - the rules for critical changes, reviews, approvals or the queue change.
 6. The **queue** tests the train and lands it. No agent pushes to a target branch or
    lands by hand. The run then adds the evidence to every issue.
 7. The project lead asks the product lead for the **go**. A deploy needs it for exactly this state, plus a
@@ -115,8 +124,8 @@ Everything else worth doing becomes a new issue. Matters of taste are left out.
 
 For a critical change, the reviewer also names the one fact that makes it safe, for
 example "the new column is never read by the running version", and proves this fact with a
-run or a test. If that is not possible, the reviewer says so, and the project lead
-decides with this knowledge.
+run or a test. If that is not possible, the reviewer says so, and the approver takes the
+question to the project lead.
 
 ## Writing a build order
 
@@ -133,6 +142,8 @@ Optional settings:
 - `pullRequest`: number of an open pull request to take over instead of building anew.
 - `critical`: approval is needed even if no critical path is touched. When in doubt,
   set it.
+- `hold`: what has to be settled before the change may land, for example an answer from
+  the client. The run builds and reviews, then asks and waits.
 - `hotfix`: only for the way described below.
 
 Solve one problem per pull request. Bundle issues only when they touch

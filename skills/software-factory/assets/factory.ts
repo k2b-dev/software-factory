@@ -29,12 +29,12 @@ const Rules = Schema.Struct({ critical: Schema.Array(Schema.String), language: S
 // The file is part of the repository, so it can only choose between these names and never bring a command of its own.
 const GH = ["gh", "gh-agent"];
 const WORDS = {
-  en: { checked: "Checked", result: "Result", evidence: "Evidence", safe: "Why it is safe", shown: "Shown by", cause: "Cause", guard: "Caught next time by",
+  en: { checked: "Checked", result: "Result", evidence: "Evidence", safe: "Why it is safe", shown: "Shown by", cause: "Cause", guard: "Caught next time by", approval: "Approval", answered: "Landing confirmed by the project lead after this question",
     clean: (sha: string, round: number) => `Review without findings for ${sha} (round ${round}).`,
     found: (round: number, count: number) => `Review by an agent, round ${round}: ${count} finding(s).`,
     landed: (target: string, url: string) => `Landed on \`${target}\` with ${url}, not deployed yet.`,
     stopped: "An agent could not start with this yet.", noticed: "Noticed by the reviewer of" },
-  de: { checked: "Geprüft", result: "Ergebnis", evidence: "Nachweis", safe: "Warum es sicher ist", shown: "Gezeigt durch", cause: "Ursache", guard: "Schutz",
+  de: { checked: "Geprüft", result: "Ergebnis", evidence: "Nachweis", safe: "Warum es sicher ist", shown: "Gezeigt durch", cause: "Ursache", guard: "Schutz", approval: "Freigabe", answered: "Landung bestätigt von der Projektleitung auf diese Frage",
     clean: (sha: string, round: number) => `Review ohne Befund für ${sha} (Runde ${round}).`,
     found: (round: number, count: number) => `Review durch einen Agenten, Runde ${round}: ${count} Befund(e).`,
     landed: (target: string, url: string) => `Auf \`${target}\` gelandet mit ${url}, noch nicht live.`,
@@ -50,12 +50,15 @@ const Order = Schema.Struct({
   pullRequest: Schema.optional(Schema.Number), // take over this open pull request instead of building from scratch
   careful: Schema.optional(Schema.Boolean), // stronger model and more effort for risky or hard work
   critical: Schema.optional(Schema.Boolean), // needs approval even if no critical path is touched
+  hold: Schema.optional(Schema.String), // what has to be settled before it may land; the run then asks and waits
   hotfix: Schema.optional(Schema.Boolean), // tests alone, goes to the front, then a catch-up note per open line
 });
 const Built = Schema.Struct({ stopped: Schema.optional(Schema.String), unfinished: Schema.optional(Schema.String), number: Schema.Number, url: Schema.String, branch: Schema.String, folder: Schema.String, summary: Schema.String });
 const Finding = Schema.Struct({ file: Schema.optional(Schema.String), line: Schema.optional(Schema.Number), text: Schema.String, shown: Schema.String });
 const Review = Schema.Struct({ approved: Schema.Boolean, findings: Schema.Array(Finding), later: Schema.Array(Schema.Struct({ title: Schema.String, text: Schema.String })),
   evidence: Schema.Array(Schema.Struct({ criterion: Schema.String, result: Schema.String })), critical: Schema.optional(Schema.String), safety: Schema.optional(Schema.String), cause: Schema.optional(Schema.String), guard: Schema.optional(Schema.String), files: Schema.Array(Schema.String), summary: Schema.String, folder: Schema.String });
+
+const Approval = Schema.Struct({ land: Schema.Boolean, findings: Schema.Array(Finding), question: Schema.optional(Schema.String), reason: Schema.String, folder: Schema.String });
 
 // An agent that waits for something in the background has ended its turn, and the factory takes that as its result.
 const FINISH = "Your turn ends only with the finished result. Never end it while a command is still running or to wait for something: run long commands in the foreground and split them if they take too long for one call.";
@@ -68,7 +71,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 17, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 18, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -98,14 +101,16 @@ workflow(
         const texts = [];
         for (const n of order.issues) {
           const issue = JSON.parse(yield* sh(gh, ["issue", "view", String(n), "-R", repo, "--json", "number,title,body,labels,comments"]));
-          // Only the project lead sets "ready", so nothing starts because a stranger filed something.
+          // Only agents of the factory set "ready", so nothing starts because a stranger filed something.
           if (!issue.labels.some((label: { name: string }) => label.name === "ready")) return { text: "", refused: `#${n} does not have the label "ready"` };
           // The newest brief counts. One from an account without a say must not get lost silently: hide it on GitHub or use the right account.
           const brief = issue.comments.findLast(
-            (comment: { body: string; isMinimized: boolean }) => comment.body.startsWith("## Brief") && !comment.isMinimized,
+            (comment: { body: string; isMinimized: boolean }) => /^## Brief\b/m.test(comment.body) && !comment.isMinimized,
           );
           if (brief && !brief.viewerDidAuthor && !["OWNER", "MEMBER", "COLLABORATOR"].includes(brief.authorAssociation))
             return { text: "", refused: `the newest brief in #${n} is from ${brief.author?.login ?? "a deleted account"}, whose briefs do not count (${brief.url})` };
+          if (brief && !brief.body.startsWith("## Brief"))
+            return { text: "", refused: `the newest brief in #${n} does not begin with "## Brief", so it is unclear whether it counts: move the text above it, or hide the comment (${brief.url})` };
           texts.push(`#${issue.number} ${issue.title} [${issue.labels.map((label: { name: string }) => label.name).join(", ")}]\n\n${issue.body}${brief ? `\n\n${brief.body}` : ""}`);
         }
         return { text: texts.join("\n\n---\n\n") };
@@ -177,7 +182,7 @@ workflow(
     }
     if (order.hotfix && !work.branch.startsWith("hotfix/")) return yield* stop(`Branch ${work.branch} does not start with hotfix/`);
     let reviewed: { patch: string; review: typeof Review.Type; shown: string } | undefined;
-    let approved = ""; // the patch that was approved; merging the newest target branch does not change it
+    let approved: { patch: string; by: string } | undefined; // the patch that was approved; merging the newest target branch does not change it
     const pr = { project, url: work.url };
     const number = String(work.number);
 
@@ -224,38 +229,40 @@ workflow(
         review = answer.value;
         folders.push(review.folder);
       }
+      // Findings belong to the pull request, where everyone can read them and the answers later.
+      const send = (who: "review" | "approval", findings: readonly (typeof Finding.Type)[]) => step(
+        `publish-${who}-${round}`,
+        { returns: Schema.String },
+        Effect.gen(function* () {
+          const placed = findings.filter((finding) => finding.file && finding.line);
+          const place = (finding: typeof Finding.Type) => (finding.file ? `\`${finding.file}${finding.line ? `:${finding.line}` : ""}\`: ` : "");
+          const post = (inline: boolean) => {
+            const inText = inline ? findings.filter((finding) => !placed.includes(finding)) : findings;
+            return Effect.promise(async () => {
+              const folder = await mkdtemp(join(tmpdir(), "factory-review-"));
+              const file = join(folder, "review.json");
+              await writeFile(file, JSON.stringify({
+                commit_id: sha,
+                event: "COMMENT",
+                body: [words.found(round, findings.length), ...inText.map((finding) => `- ${place(finding)}${finding.text}\n\n  ${words.shown}: ${finding.shown}`)].join("\n\n"),
+                comments: inline ? placed.map((finding) => ({ path: finding.file, line: finding.line, side: "RIGHT", body: `${finding.text}\n\n**${words.shown}:** ${finding.shown}` })) : [],
+              }));
+              const done = await run(gh, ["api", `repos/${repo}/pulls/${number}/reviews`, "--input", file, "-q", ".html_url"]).then(({ stdout }) => stdout.trim(), () => "");
+              await rm(folder, { recursive: true, force: true });
+              return done;
+            });
+          };
+          // GitHub refuses the whole review if one line is outside the diff; then everything goes into the text.
+          const url = (yield* post(true)) || (yield* post(false));
+          if (!url) return yield* Effect.fail(new Error("The review could not be published"));
+          return url;
+        }),
+      );
+      const answer = (findings: readonly (typeof Finding.Type)[]) =>
+        fix(`An independent agent left ${findings.length} finding(s) on the pull request:\n- ${findings.map((finding) => `${finding.file ?? ""}${finding.line ? `:${finding.line}` : ""} ${finding.text} Shown by: ${finding.shown}`).join("\n- ")}\n\nCheck each one against the code. Answer every finding on GitHub, in its thread if it has one: "Fixed in <commit>" with one sentence, or the reason why it is not a problem.`);
       if (!review.approved) {
-        const { findings } = review;
-        // Findings belong to the pull request, where everyone can read them and the answers later.
-        yield* step(
-          `publish-review-${round}`,
-          { returns: Schema.String },
-          Effect.gen(function* () {
-            const placed = findings.filter((finding) => finding.file && finding.line);
-            const place = (finding: typeof Finding.Type) => (finding.file ? `\`${finding.file}${finding.line ? `:${finding.line}` : ""}\`: ` : "");
-            const post = (inline: boolean) => {
-              const inText = inline ? findings.filter((finding) => !placed.includes(finding)) : findings;
-              return Effect.promise(async () => {
-                const folder = await mkdtemp(join(tmpdir(), "factory-review-"));
-                const file = join(folder, "review.json");
-                await writeFile(file, JSON.stringify({
-                  commit_id: sha,
-                  event: "COMMENT",
-                  body: [words.found(round, findings.length), ...inText.map((finding) => `- ${place(finding)}${finding.text}\n\n  ${words.shown}: ${finding.shown}`)].join("\n\n"),
-                  comments: inline ? placed.map((finding) => ({ path: finding.file, line: finding.line, side: "RIGHT", body: `${finding.text}\n\n**${words.shown}:** ${finding.shown}` })) : [],
-                }));
-                const done = await run(gh, ["api", `repos/${repo}/pulls/${number}/reviews`, "--input", file, "-q", ".html_url"]).then(({ stdout }) => stdout.trim(), () => "");
-                await rm(folder, { recursive: true, force: true });
-                return done;
-              });
-            };
-            // GitHub refuses the whole review if one line is outside the diff; then everything goes into the text.
-            const url = (yield* post(true)) || (yield* post(false));
-            if (!url) return yield* Effect.fail(new Error("The review could not be published"));
-            return url;
-          }),
-        );
-        yield* fix(`An independent review left ${findings.length} finding(s) on the pull request:\n- ${findings.map((finding) => `${finding.file ?? ""}${finding.line ? `:${finding.line}` : ""} ${finding.text} Shown by: ${finding.shown}`).join("\n- ")}\n\nCheck each one against the code. Answer every finding on GitHub, in its thread if it has one: "Fixed in <commit>" with one sentence, or the reason why it is not a problem.`);
+        yield* send("review", review.findings);
+        yield* answer(review.findings);
         continue;
       }
 
@@ -313,21 +320,50 @@ workflow(
         }),
       );
       const reason = [touched.length > 0 ? touched.slice(0, 5).join(", ") : "", review.critical ?? ""].filter(Boolean).join("; ");
-      if ((order.critical || reason) && !(patch && approved === patch)) {
-        const answer = yield* ask(`approve-${round}`, {
-          kind: "approve",
-          title: `Land ${names}? ${summary}${reason ? ` Critical: ${reason}.` : ""}${safety ? ` Why it is safe: ${safety}` : ""}`,
-          choices: ["Land", "Do not land"],
-          links: [{ label: "PR and evidence", url: work.url }],
-        });
-        if (Option.isNone(answer) || answer.value.choice !== "Land") return yield* stop("not approved");
-        approved = patch;
+      if ((order.critical || reason || order.hold) && !(patch && approved?.patch === patch)) {
+        let by = "an independent agent";
+        let question = order.hold;
+        let because = "";
+        if (order.critical || reason) {
+          const decided = yield* agent(`approval-${round}`, {
+            project,
+            model: MODELS.careful.reviewer,
+            workspace: { type: "worktree", baseRef: `origin/${target}`, startFromOrigin: true },
+            title: `Approve ${names}, round ${round}`,
+            timeout: "2 hours",
+            returns: Approval,
+            brief: `Decide whether pull request ${work.url} in ${repo} may land. It is a critical change${reason ? `: ${reason}` : ""}. You neither wrote nor reviewed it.${useGh} Check out commit ${sha} detached, read AGENTS.md, the issues ${names} with their decisions, the review threads and the whole diff yourself. The reviewer calls it safe because: ${safety ?? "no reason given"}. Do not rely on that, try to refute it with a run or a test. Look for wrong amounts, lost or doubled data, payments or messages, access for someone who should not have it, a migration that breaks the running version or fails on existing data, and what happens if it stops halfway or runs twice. Do not repeat the general review. "land" is true only if you read the whole diff and nothing speaks against it. A problem you have seen goes into "findings", with "land" false; "shown" is the command or the steps, the result, and what it should have been. You do not decide alone, and put one clear question with your recommendation into "question", if a doubt remains or you could not prove that it is safe; if rules, issues or earlier decisions contradict each other; if it changes a business rule and no decision in the issue says so; if it gives anyone more rights or access; if a migration changes or deletes existing data; or if it changes the rules for critical changes, reviews, approvals or the queue. Otherwise leave "question" out. "reason" says in two sentences why it may land or what stops it. Write everything you return in the language AGENTS.md uses for people, in plain words. Change nothing, push nothing, do not comment on GitHub yourself, start no subagents. ${FINISH} "folder" is the absolute path of your worktree.`,
+          });
+          const { land, findings } = decided.value;
+          because = decided.value.reason;
+          folders.push(decided.value.folder);
+          if (findings.length > 0) {
+            yield* send("approval", findings);
+            yield* answer(findings);
+            continue;
+          }
+          // Without a clear yes the project lead is asked, also if the approver left the question empty.
+          question = [order.hold, decided.value.question?.trim() || (land ? "" : because.trim() || "The approver did not say yes and gave no reason.")].filter(Boolean).join(" ");
+        }
+        if (question) {
+          const answered = yield* ask(`approve-${round}`, {
+            kind: "approve",
+            title: `Land ${names}? ${question} What changes: ${summary}${reason ? ` Critical: ${reason}.` : ""}${safety ? ` Why it is safe: ${safety}` : ""}`,
+            choices: ["Land", "Do not land"],
+            links: [{ label: "PR and evidence", url: work.url }],
+          });
+          if (Option.isNone(answered) || answered.value.choice !== "Land") return yield* stop("not approved");
+          by = "the project lead";
+        }
+        yield* step(`publish-approval-${round}`, { returns: Schema.String },
+          sh(gh, ["pr", "comment", number, "-R", repo, "--body", [`**${words.approval}** (${sha.slice(0, 8)}): ${because}`, question && `**${words.answered}:** ${question}`].filter(Boolean).join("\n\n")]));
+        approved = { patch, by };
       }
       // scripts/train.ts throws a pull request without these statuses out of the queue.
       yield* step(`approved-${round}`, { returns: Schema.String },
         Effect.gen(function* () {
           const set = (context: string, text: string) => sh(gh, ["api", `repos/${repo}/statuses/${sha}`, "-f", `context=${context}`, "-f", "state=success", "-f", `description=${text}`, "-q", ".state"]);
-          if (order.critical || reason) yield* set("approval", "Approved by the project lead");
+          if (order.critical || reason) yield* set("approval", `Approved by ${approved?.by ?? "an independent agent"}`);
           return yield* set("review", "Independent review without findings");
         }));
 

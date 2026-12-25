@@ -16,7 +16,7 @@ order forward. The **GitHub workflow** (`tests.yml`) only tests and steers the q
 | 3 | GitHub starts the job `quick`: check, affected tests, evidence | Agent runner | `gh pr checks <n>` |
 | 4 | Job `report` sets the commit status `gate` | Reserved runner | `gh pr checks <n>` |
 | 5 | Review of exactly this commit. Findings appear as a review on the pull request and the builder answers them; without findings, the run closes its threads and adds a comment with the evidence | Reviewer, builder, run | the pull request |
-| 6 | Approval, if critical | Project lead | `t3 workflow questions` |
+| 6 | Approval, if critical | Approver; project lead if a question is open | Pull request, `t3 workflow questions` |
 | 7 | Puts exactly the reviewed commit into the queue | Run | `github.com/<repo>/queue/<branch>` |
 | 8 | GitHub puts the change on top of the target branch and of everything ahead of it, on a temporary branch, and starts the job `plan` | GitHub | `gh run list --event merge_group` |
 | 9 | `plan` decides: last of the train tests (`full`), all others wait for it | `scripts/train.ts` | log of the job `plan` |
@@ -36,7 +36,7 @@ it by hand, and never re-create a pull request to get rid of a red one.
 
 **Project lead**
 - Makes issues ready ([issues.md](issues.md)): brief, then `gh issue edit <n> --add-label ready`. Joins duplicates, and links issues that belong together.
-- Approves a critical change after reading the diff:
+- Answers the open question about a critical change after reading the diff:
   `t3 workflow signal '{"choice":"Land"}' --run <run> --wait approve-<round>`.
   `Do not land` stops the run.
 
@@ -74,8 +74,8 @@ opened by hand lands through a build order with `pullRequest`: a builder takes i
 and the review follows as usual.
 
 **People** may comment on a pull request at any time. The run closes only the threads of
-the reviewer; what a person wrote, that person closes. The project lead reads open
-threads before an approval.
+the reviewer; what a person wrote, that person closes. The approver reads open threads
+before an approval.
 
 Agents and people often share one GitHub account. GitHub then refuses a formal
 "approve" on the own pull request, so reviews appear as comments and `gate` guards the
