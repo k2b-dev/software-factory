@@ -13,6 +13,10 @@ T3 Code takes a new version of the workflow file only when no run needs the old 
 use it at once, keep the old file next to it, for example as `factory-v11.ts`, and delete
 that file when its last run has ended. New runs start with the highest version.
 
+Three builders work at the same time in each repository. Set another number for one
+repository in `PLACES` at the top of the workflow file, for example when its test machines
+have room for more. Count what the machine that holds the worktrees can carry as well.
+
 Files in the repository are copies on purpose: the git host reads them there, and a
 change to them is reviewed like code. Extract a shared package only when several
 repositories really maintain the same script.

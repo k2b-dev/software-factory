@@ -22,6 +22,9 @@ const sh = (command: string, args: string[]) =>
   });
 
 const claude = (model: string, effort: string) => ({ instanceId: "claudeAgent", model, options: [{ id: "effort", value: effort }] });
+// Builders at the same time, for a repository that needs another number than 3.
+const PLACES: Record<string, number> = {};
+
 const MODELS = {
   normal: { builder: claude("claude-sonnet-5-6", "medium"), reviewer: claude("claude-opus-5-6", "medium") },
   careful: { builder: claude("claude-opus-5-6", "high"), reviewer: claude("claude-opus-5-6", "high") },
@@ -73,7 +76,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 21, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 22, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -121,11 +124,13 @@ workflow(
 
     if (refused) return yield* stop(`${names}: ${refused}`);
 
-    // Each repository has its own places, so that one cannot hold up the other. T3 applies the smallest limit
-    // of all runs that hold a place: a higher number counts only after the older runs are done building.
+    // Each repository has its own places, so that one cannot hold up the other. T3 applies the smallest limit of
+    // all runs that share a name. With its own number in the name, a new number counts at once, and older runs
+    // finish beside it.
+    const places = PLACES[repo];
     const built = yield* within(
-      `factory-builders ${repo}`,
-      { limit: 3 },
+      places ? `factory-builders ${repo} ${places}` : `factory-builders ${repo}`,
+      { limit: places ?? 3 },
       agent("build", {
         project,
         model: models.builder,
