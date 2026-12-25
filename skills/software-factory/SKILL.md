@@ -249,6 +249,10 @@ For a bug that is live and urgent.
 - The line lead brings `main` into the line at least daily, and after every hotfix, with a real merge
   commit. Never squash or rebase that merge: the shared history is what keeps the
   next one small.
+- The scheduled **night test** covers only `main`, and a train of a line tests only what
+  its pull requests affect. The line lead therefore starts the night test for the line:
+  before its first train, on every day something landed on it, and on the last commit
+  before it goes to `main`.
 - A line has its own queue. Its last step is one pull request to `main`. It names
   every issue that landed on the line, so that they close then.
 

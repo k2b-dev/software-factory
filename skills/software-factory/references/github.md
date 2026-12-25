@@ -69,6 +69,9 @@ it by hand, and never re-create a pull request to get rid of a red one.
   answer as a comment.
 - Lets the pull request that brings `main` into the line land through the queue of the
   line, which keeps the merge commit.
+- Starts the night test for the line, where the workflow has the input `night`:
+  `gh workflow run tests.yml --ref line/<name> -f night=true`. GitHub runs a schedule only
+  on the default branch.
 
 Only the run queues a pull request, and nobody uses `gh pr merge`. The queue removes a
 pull request without the status `review` on its last commit. If it touches a critical
