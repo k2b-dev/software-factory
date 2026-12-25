@@ -5,6 +5,7 @@
 //   { "critical": ["paths that need approval, as globs"], "language": "en" or "de", for what people read in issues,
 //     "gh": "gh" or "gh-agent", the command that acts on GitHub }
 // An approval is answered with: t3 workflow signal '{"choice":"Land"}' --run <run> --wait approve-<round>
+// A pull request that left the queue without being the cause: … '{"choice":"Queue again"}' … --wait requeue-<round>
 import { execFile } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -71,7 +72,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 18, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 19, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -183,8 +184,10 @@ workflow(
     if (order.hotfix && !work.branch.startsWith("hotfix/")) return yield* stop(`Branch ${work.branch} does not start with hotfix/`);
     let reviewed: { patch: string; review: typeof Review.Type; shown: string } | undefined;
     let approved: { patch: string; by: string } | undefined; // the patch that was approved; merging the newest target branch does not change it
+    let removed = ""; // the commit the queue took out last
     const pr = { project, url: work.url };
     const number = String(work.number);
+    const head = sh(gh, ["pr", "view", number, "-R", repo, "--json", "headRefOid", "-q", ".headRefOid"]);
 
     for (let round = 1; ; round++) {
       if (round > 4) {
@@ -199,6 +202,17 @@ workflow(
         });
 
       yield* sleep(`settle-${round}`, "30 seconds");
+      // Nothing was pushed, so another test or the machine is the cause. Nobody repeats a test until it is green.
+      if (removed && (yield* step(`head-${round}`, { returns: Schema.String }, head)) === removed) {
+        const again = yield* ask(`requeue-${round}`, {
+          kind: "stuck",
+          title: `${names}: the queue took out the pull request, and its builder found the cause elsewhere (see the last comment there). Queue it again once that cause is fixed or the test is taken out.`,
+          choices: ["Queue again", "Stop"],
+          links: [{ label: "Pull request", url: work.url }],
+        });
+        if (Option.isNone(again) || again.value.choice !== "Queue again") return yield* stop(`${names}: not queued again, PR ${work.url} is still open`);
+      }
+      removed = "";
       const checks = yield* pullRequests.wait(`checks-${round}`, pr, { until: "checks", timeout: "3 hours" });
       if (Option.isNone(checks)) return yield* stop("Tests did not come back in time");
       if (checks.value.state !== "open") return yield* stop(`PR is ${checks.value.state}`);
@@ -208,7 +222,7 @@ workflow(
       }
 
       // Review, approval and landing are about exactly this commit; a later push needs a new round.
-      const sha = yield* step(`commit-${round}`, { returns: Schema.String }, sh(gh, ["pr", "view", number, "-R", repo, "--json", "headRefOid", "-q", ".headRefOid"]));
+      const sha = yield* step(`commit-${round}`, { returns: Schema.String }, head);
       // The queue may only have asked for the newest target branch. If the change itself is the same, its review still counts.
       const patch = yield* step(
         `patch-${round}`,
@@ -405,7 +419,8 @@ workflow(
         break;
       }
       // A new commit would need a new test and maybe a new approval, so it is only made when this change is the cause.
-      yield* fix(`The merge queue removed the pull request (${state}). First only find out why: find the failing run with "${gh} run list -R ${repo} --event merge_group", read its failed log, and decide whether your change is the cause, alone or together with the newest "${target}", or conflicts with it. If it is not, change and push nothing: name the failed test, the run and your reason in a comment on the pull request and end your turn; the same commit is queued again. If it is, merge the newest origin/${target} into your branch and fix it.`);
+      removed = sha;
+      yield* fix(`The merge queue removed the pull request (${state}). First only find out why: find the failing run with "${gh} run list -R ${repo} --event merge_group", read its failed log, and decide whether your change is the cause, alone or together with the newest "${target}", or conflicts with it. If it is not, change and push nothing: name the failed test, the run and your reason in a comment on the pull request and end your turn; the dispatcher then decides when the pull request is queued again. If it is, merge the newest origin/${target} into your branch and fix it.`);
     }
 
     const kept = yield* cleanUp();

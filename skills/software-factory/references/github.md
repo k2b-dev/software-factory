@@ -43,6 +43,9 @@ it by hand, and never re-create a pull request to get rid of a red one.
 **Dispatcher**
 - Makes issues ready that need no decision, in the same way as the project lead.
 - Reads `gh issue list` and `gh pr list` before starting new work.
+- Answers the question of a run whose pull request left the queue without being the
+  cause, once that cause is gone:
+  `t3 workflow signal '{"choice":"Queue again"}' --run <run> --wait requeue-<round>`.
 - Starts, resumes and cancels runs with `t3 workflow`. Cancelling a run does not close
   its pull request: close it with `gh pr close` and say why.
 

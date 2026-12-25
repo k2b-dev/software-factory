@@ -210,8 +210,9 @@ rest. Its builder takes in the newest target branch, fixes the cause, and the
 run queues it again after a new review.
 
 If no change is the cause, the test is flaky. The dispatcher files an issue for the
-test and starts a run for it before new work. The pull request queues again once the
-test is fixed or taken out; nobody repeats a test until it is green.
+test and starts a run for it before new work. The run of the pull request waits for the
+dispatcher and queues again once the test is fixed or taken out; nobody repeats a test
+until it is green.
 
 ## Hotfix
 
