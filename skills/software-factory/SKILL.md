@@ -127,6 +127,20 @@ example "the new column is never read by the running version", and proves this f
 run or a test. If that is not possible, the reviewer says so, and the approver takes the
 question to the project lead.
 
+## What stays in the code
+
+- **Fix the class, not the accident.** Ask which assumption made the bug possible and
+  remove it: first through structure, then a type, then an automatic check, then a test.
+  Write a rule only if it is a principle that also holds for other cases and no check can
+  cover it. Keep no list of past bugs; the single case stands in its issue.
+- **Comments:** when in doubt, none. Allowed are a reason that neither the code nor a test
+  can show, in at most two lines, the description of a public interface, and instructions
+  that a tool reads. History and decisions belong in the issue.
+- **Tests** freeze time and randomness, so that the result does not depend on the day they
+  run.
+- **Failures are visible.** Every failed background step leaves a state that a person can
+  see and recover from.
+
 ## Writing a build order
 
 Plain language, a few sentences. Say:
