@@ -50,6 +50,23 @@ repositories really maintain the same script.
     The project lead then writes the briefs with `gh-agent` too. The App needs write
     access to contents, issues, pull requests and commit statuses, and read access to
     checks and actions.
+
+    `gh-agent` does not change how `git push` signs in: git keeps using the account of the
+    person. Set the account in the clone that the worktrees of the agents belong to. Then
+    it holds for every worktree and for no other repository:
+
+    ```sh
+    for url in https://github.com/OWNER/REPO.git https://github.com/OWNER/REPO; do
+      git config --local --add "credential.$url.helper" ""
+      git config --local --add "credential.$url.helper" '!gh-agent auth git-credential'
+    done
+    printf 'protocol=https\nhost=github.com\npath=OWNER/REPO.git\n\n' |
+      git credential fill | grep ^username
+    ```
+
+    The last command must print `x-access-token`. The empty value removes the helpers from
+    the global settings, so a push without a token fails and does not use the person's
+    account. A person who pushes from this clone also pushes as the App.
 11. Prove it with small changes before real work: two pull requests in one train, a
     train that breaks only when combined, a hotfix, a blocked line, an approval.
 
