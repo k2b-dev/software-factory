@@ -67,7 +67,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 
 workflow(
   "factory",
-  { version: 14, payload: Order, concurrency: 12, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 15, payload: Order, concurrency: 12, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -376,7 +376,7 @@ workflow(
         "catch-up",
         { returns: Schema.Array(Schema.String) },
         Effect.gen(function* () {
-          const lines = (yield* sh(gh, ["api", `repos/${repo}/branches?per_page=100`, "-q", '.[].name | select(startswith("line/"))'])).split("\n").filter(Boolean);
+          const lines = (yield* sh(gh, ["api", "--paginate", `repos/${repo}/git/matching-refs/heads/line/`, "-q", '.[].ref | ltrimstr("refs/heads/")'])).split("\n").filter(Boolean);
           const made = [];
           for (const line of lines)
             made.push(yield* sh(gh, ["issue", "create", "-R", repo, "--label", "catch-up", "--title", `Catch-up: ${names} on ${line}`,
