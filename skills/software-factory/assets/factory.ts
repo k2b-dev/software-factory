@@ -67,8 +67,8 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 
 workflow(
   "factory",
-  // Runs that wait for checks, an approval or the queue also count here. Building is limited on its own below.
-  { version: 16, payload: Order, concurrency: 30, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
+  { version: 17, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -114,9 +114,11 @@ workflow(
 
     if (refused) return yield* stop(`${names}: ${refused}`);
 
+    // Each repository has its own places, so that one cannot hold up the other. T3 applies the smallest limit
+    // of all runs that hold a place: a higher number counts only after the older runs are done building.
     const built = yield* within(
-      "factory-builders",
-      { limit: 5 },
+      `factory-builders ${repo}`,
+      { limit: 3 },
       agent("build", {
         project,
         model: models.builder,
