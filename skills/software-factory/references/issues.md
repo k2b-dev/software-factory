@@ -18,7 +18,9 @@ private report.
 ## Check
 
 Submitting an issue does not start development. The project lead, or the contact
-responsible for the area, checks new issues regularly:
+responsible for the area, checks new requests regularly. The dispatcher and the line lead
+check the issues that need no decision: a bug whose correct behavior is known, tests,
+tools, documentation, speed with a known target.
 
 1. **Duplicate:** Search open and closed issues, pull requests and recent commits. If the
    issue already exists, add new information there and close the duplicate. If a fix
@@ -77,7 +79,7 @@ visible in the pull request and the queue.
 | `bug`, `feature` | Type of issue | Form |
 | `new` | Not checked yet | Form |
 | `needs-info` | Waiting for information from the author | Contact, project lead |
-| `ready` | The brief is complete. A run stops if an issue does not have this label | Project lead |
+| `ready` | The brief is complete. A run stops if an issue does not have this label | Project lead; dispatcher or line lead if nothing has to be decided |
 | `on-line` | Completed on a line, not yet on `main` | Line lead |
 | `catch-up` | A hotfix that still has to be handled on a line | Run |
 | `area: …` | Responsible area, if there are several | Contact, project lead |

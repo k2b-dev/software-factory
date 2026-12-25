@@ -95,7 +95,8 @@ step. Cylinders are branches of the code.
    changes and conflicting requests.
 2. **Issue:** The request is recorded as an issue on GitHub. The project lead compares
    it with other requests and marks it as ready once it contains all the information
-   needed for development.
+   needed for development. The dispatcher does this for issues that need no decision,
+   such as a bug whose correct behavior is known.
 3. **Planning:** The dispatcher decides when an issue is developed and which issues are
    combined. A large change that cannot be added to the main branch step by step, such
    as a new user interface, is assigned to a line lead instead.

@@ -27,8 +27,8 @@ the name in brackets when you write German.
 | **Product lead** (Produktleitung) | one person | Direction of the product, everything beyond one area, major and critical changes, conflicting requests, every deploy | |
 | **Client** (Fachbereich) | any number of people | Requests and business questions that affect only their own **area** | Decides on other areas or on major or critical changes |
 | **Contact** (Teilprojektleitung) | one agent per client | What their client means, how to ask them | Promises a date, settles a conflict with another area, starts runs |
-| **Project lead** (Projektleitung) | one agent | Which issues are ready, how requests fit together, approval of critical changes; asks for the go and has the deploy done | Builds, starts runs, passes on a yes nobody gave |
-| **Dispatcher** (Bauleitung) | one agent | What comes next, which issues form one build order, how thorough, when enough is running | Decides business questions, approves critical changes, deploys |
+| **Project lead** (Projektleitung) | one agent | Which requests are built, how they fit together, approval of critical changes; asks for the go and has the deploy done | Builds, starts runs, passes on a yes nobody gave, prepares issues that need no decision |
+| **Dispatcher** (Bauleitung) | one agent | What comes next, which issues form one build order, how thorough, when enough is running; makes issues ready that need no decision | Decides business questions, approves critical changes, deploys |
 | **Line lead** (Linienleitung) | one agent per line | How one line is cut into build orders and keeps up with `main` | Goes around the queue, closes a catch-up note without an answer |
 | **Builder** (Bauagent) | one agent per run | How the build order is solved | Lands anything, widens the build order, starts other agents |
 | **Reviewer** (Reviewagent) | one agent per review | Whether a pull request has real problems | Changes the pull request, reviews their own work |
@@ -65,6 +65,9 @@ directly. Add a contact when another person gives regular input.
    will notice and leaves the implementation open. Open business questions go to the
    client first, with a recommendation. The **project lead** checks that it fits the
    other areas, writes the brief and sets the label `ready`. A run needs this label.
+   If nothing has to be decided, the **dispatcher** or the **line lead** does this
+   without asking: a bug whose correct behavior is known, tests, tools, documentation,
+   speed with a known target.
    How: [references/issues.md](references/issues.md).
 2. The **dispatcher** picks the issues, writes the build order and starts one run:
    `t3 workflow start factory --key <short-name> --input '<json>'`.
@@ -149,7 +152,24 @@ many small build orders.
   do go on in the same thread when resumed.
 - **Repeated failures:** if the same failure occurs twice, file an issue for its cause.
 
-Report to the project lead only what changes a promise, needs a decision, or is a risk.
+## Messages between agents
+
+Every message starts a turn in the thread that receives it and waits behind the work
+that is already there. Two threads that keep each other informed have no time left for
+their own work, and the answers people wait for come late.
+
+- Decide what your role may decide, and go on. Nobody confirms it.
+- Write to another agent only if they have to decide or do something, or if a promise
+  or a risk has changed. If you would add "no answer needed", do not send it.
+- Progress, results, measurements and evidence belong in the issue or the pull request.
+  Whoever needs them reads them there.
+- Write to the one thread that can act. Do not send a copy to a second one.
+- Collect what belongs together in one message. Correct a brief yourself if its
+  meaning stays the same.
+- At the start of a turn, read your whole queue (`t3_queue`). Answer people first, then handle the
+  rest together and remove what is done. Never remove a message from a person.
+- Do not report to a person after every message. Report when they have to decide
+  something, or when something they wait for is finished.
 
 ## Reports to people
 

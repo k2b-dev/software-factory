@@ -27,7 +27,8 @@ _Avoid_: defect, incident
 
 **Brief** (Baubeschreibung):
 The part of an **issue** that says what a person can do afterwards and how to check it.
-The project lead writes it. The original text stays untouched.
+The project lead writes it, or the dispatcher or line lead if nothing has to be decided.
+The original text stays untouched.
 _Avoid_: spec, concept, plan
 
 **Ready** (baureif):
