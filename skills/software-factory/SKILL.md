@@ -143,6 +143,10 @@ many small build orders.
 - **Paused runs:** read the reason with `t3 workflow show <run>`, fix the cause and
   `resume`, or cancel the run and write a new build order. If a pull request has not
   landed after four rounds, divide the build order.
+- **Builder stopped at the time limit:** do not `resume` a paused `build` step. It starts
+  again in a new thread and a new worktree. Let the builder finish in its own thread,
+  cancel the run, and start a new one with `pullRequest`. `build-more` and `fix` steps
+  do go on in the same thread when resumed.
 - **Repeated failures:** if the same failure occurs twice, file an issue for its cause.
 
 Report to the project lead only what changes a promise, needs a decision, or is a risk.
