@@ -65,9 +65,11 @@ directly. Add a contact when another person gives regular input.
    will notice and leaves the implementation open. Open business questions go to the
    client first, with a recommendation. The **project lead** checks that it fits the
    other areas, writes the brief and sets the label `ready`. A run needs this label.
-   If nothing has to be decided, the **dispatcher** or the **line lead** does this
-   without asking: a bug whose correct behavior is known, tests, tools, documentation,
-   speed with a known target.
+   The **dispatcher** or the **line lead** may do this alone only if it is already
+   settled that the change is wanted: a reproduced bug that breaks a written rule or an
+   earlier decision, which the brief names, or work on tests, tools and documentation
+   that no user notices. Everything that gives users something new or different, and
+   every doubt, goes to the project lead.
    How: [references/issues.md](references/issues.md).
 2. The **dispatcher** picks the issues, writes the build order and starts one run:
    `t3 workflow start factory --key <short-name> --input '<json>'`.

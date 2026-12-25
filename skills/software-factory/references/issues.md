@@ -19,8 +19,10 @@ private report.
 
 Submitting an issue does not start development. The project lead, or the contact
 responsible for the area, checks new requests regularly. The dispatcher and the line lead
-check the issues that need no decision: a bug whose correct behavior is known, tests,
-tools, documentation, speed with a known target.
+may prepare an issue alone only if it is already settled that the change is wanted: a
+reproduced bug that breaks a written rule or an earlier decision, which the brief names,
+or work on tests, tools and documentation that no user notices. Everything else, and
+every doubt, goes to the project lead.
 
 1. **Duplicate:** Search open and closed issues, pull requests and recent commits. If the
    issue already exists, add new information there and close the duplicate. If a fix
