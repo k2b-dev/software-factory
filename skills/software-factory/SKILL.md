@@ -158,11 +158,12 @@ many small build orders.
 - **Overlap:** do not run two build orders on the same code at the same time.
 - **Paused runs:** read the reason with `t3 workflow show <run>`, fix the cause and
   `resume`, or cancel the run and write a new build order.
-- **Not landed after four rounds:** divide the build order. Take the pull request over
-  once more with `pullRequest` instead if the last two rounds found problems in one spot
-  only, and dividing would double the reviews or leave users worse off in between. Before
-  that run, write in the brief what is cut or simplified if it fails too. There is no
-  third run.
+- **Not landed after four rounds:** divide the build order. Answer `One more round`
+  instead if the last two rounds found problems in one spot only, and dividing would
+  double the reviews or leave users worse off in between. The builder has already fixed
+  the last findings, and the extra round reviews that. Before you answer, write in the
+  issue what is cut or simplified if it fails too. A run offers this once, and there is
+  no second run for the same build order.
 - **Builder stopped at the time limit:** do not `resume` a paused `build` step. It starts
   again in a new thread and a new worktree. Let the builder finish in its own thread,
   cancel the run, and start a new one with `pullRequest`. `build-more` and `fix` steps

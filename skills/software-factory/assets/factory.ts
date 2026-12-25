@@ -6,6 +6,7 @@
 //     "gh": "gh" or "gh-agent", the command that acts on GitHub }
 // An approval is answered with: t3 workflow signal '{"choice":"Land"}' --run <run> --wait approve-<round>
 // A pull request that left the queue without being the cause: … '{"choice":"Queue again"}' … --wait requeue-<round>
+// Not landed after four rounds, offered once: … '{"choice":"One more round"}' … --wait stuck-<round>
 import { execFile } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -72,7 +73,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 20, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 21, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -190,10 +191,18 @@ workflow(
     const head = sh(gh, ["pr", "view", number, "-R", repo, "--json", "headRefOid", "-q", ".headRefOid"]);
 
     let rounds = 4; // a round lost to somebody else's change or test does not count
+    let extended = false; // the builder has fixed the findings of the last round, but nobody has reviewed that yet
     for (let round = 1; ; round++) {
       if (round > rounds) {
-        yield* ask("stuck", { kind: "stuck", title: `${names}: not landed after four rounds. PR ${work.url}`, choices: ["Stop"] });
-        return yield* stop("not landed after four rounds");
+        const after = extended ? "the extra round" : "four rounds";
+        const answer = yield* ask(`stuck-${round}`, {
+          kind: "stuck",
+          title: `${names}: not landed after ${after}. PR ${work.url}`,
+          choices: extended ? ["Stop"] : ["One more round", "Stop"],
+        });
+        if (extended || Option.isNone(answer) || answer.value.choice !== "One more round") return yield* stop(`not landed after ${after}`);
+        extended = true;
+        rounds++;
       }
       const fix = (reason: string) =>
         agent(`fix-${round}`, {
@@ -390,9 +399,12 @@ workflow(
           const id = yield* sh(gh, ["pr", "view", number, "-R", repo, "--json", "id", "-q", ".id"]);
           const enqueue = sh(gh, ["api", "graphql", "-F", `jump=${order.hotfix === true}`, "-f", `id=${id}`, "-f", `sha=${sha}`, "-f",
             "query=mutation($id:ID!,$sha:GitObjectID!,$jump:Boolean){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha,jump:$jump}){mergeQueueEntry{position}}}", "-q", ".data.enqueuePullRequest.mergeQueueEntry.position"]);
-          // Something else landed on the same lines since the check. That is work for the builder, not a failure of the run.
-          const conflicts = Effect.map(sh(gh, ["pr", "view", number, "-R", repo, "--json", "mergeable", "-q", ".mergeable"]), (state) => state === "CONFLICTING");
-          return (yield* conflicts) ? "conflict" : yield* enqueue;
+          // Somebody may have queued it by hand in the meantime; queueing it again would fail.
+          // A conflict means that something else landed on the same lines since the check. That is work for the builder, not a failure of the run.
+          const state = yield* sh(gh, ["api", "graphql", "-f", `id=${id}`, "-f",
+            "query=query($id:ID!){node(id:$id){... on PullRequest{merged mergeable mergeQueueEntry{state}}}}",
+            "-q", '.data.node | if .merged or .mergeQueueEntry then "queued" elif .mergeable == "CONFLICTING" then "conflict" else "free" end']);
+          return state === "free" ? yield* enqueue : state;
         }),
       );
       if (queued === "conflict") {

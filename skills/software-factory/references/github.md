@@ -46,6 +46,10 @@ it by hand, and never re-create a pull request to get rid of a red one.
 - Answers the question of a run whose pull request left the queue without being the
   cause, once that cause is gone:
   `t3 workflow signal '{"choice":"Queue again"}' --run <run> --wait requeue-<round>`.
+- Answers the question after four rounds (SKILL.md, "Not landed after four rounds"):
+  `t3 workflow signal '{"choice":"One more round"}' --run <run> --wait stuck-<round>`.
+- `<round>` is the number of the round that would come next. `t3 workflow questions`
+  shows the full name of the question.
 - Starts, resumes and cancels runs with `t3 workflow`. Cancelling a run does not close
   its pull request: close it with `gh pr close` and say why.
 
