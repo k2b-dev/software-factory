@@ -72,7 +72,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 19, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 20, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -189,8 +189,9 @@ workflow(
     const number = String(work.number);
     const head = sh(gh, ["pr", "view", number, "-R", repo, "--json", "headRefOid", "-q", ".headRefOid"]);
 
+    let rounds = 4; // a round lost to somebody else's change or test does not count
     for (let round = 1; ; round++) {
-      if (round > 4) {
+      if (round > rounds) {
         yield* ask("stuck", { kind: "stuck", title: `${names}: not landed after four rounds. PR ${work.url}`, choices: ["Stop"] });
         return yield* stop("not landed after four rounds");
       }
@@ -211,6 +212,7 @@ workflow(
           links: [{ label: "Pull request", url: work.url }],
         });
         if (Option.isNone(again) || again.value.choice !== "Queue again") return yield* stop(`${names}: not queued again, PR ${work.url} is still open`);
+        rounds++;
       }
       removed = "";
       const checks = yield* pullRequests.wait(`checks-${round}`, pr, { until: "checks", timeout: "3 hours" });
@@ -381,15 +383,23 @@ workflow(
           return yield* set("review", "Independent review without findings");
         }));
 
-      yield* step(
+      const queued = yield* step(
         `queue-${round}`,
         { returns: Schema.String },
         Effect.gen(function* () {
           const id = yield* sh(gh, ["pr", "view", number, "-R", repo, "--json", "id", "-q", ".id"]);
-          return yield* sh(gh, ["api", "graphql", "-F", `jump=${order.hotfix === true}`, "-f", `id=${id}`, "-f", `sha=${sha}`, "-f",
+          const enqueue = sh(gh, ["api", "graphql", "-F", `jump=${order.hotfix === true}`, "-f", `id=${id}`, "-f", `sha=${sha}`, "-f",
             "query=mutation($id:ID!,$sha:GitObjectID!,$jump:Boolean){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha,jump:$jump}){mergeQueueEntry{position}}}", "-q", ".data.enqueuePullRequest.mergeQueueEntry.position"]);
+          // Something else landed on the same lines since the check. That is work for the builder, not a failure of the run.
+          const conflicts = Effect.map(sh(gh, ["pr", "view", number, "-R", repo, "--json", "mergeable", "-q", ".mergeable"]), (state) => state === "CONFLICTING");
+          return (yield* conflicts) ? "conflict" : yield* enqueue;
         }),
       );
+      if (queued === "conflict") {
+        rounds++;
+        yield* fix(`The pull request conflicts with the newest "${target}". Merge origin/${target} into your branch and keep what both sides intended. Change nothing else.`);
+        continue;
+      }
 
       let state = "queued";
       for (let minute = 1; state === "queued" && minute <= 200; minute++) {

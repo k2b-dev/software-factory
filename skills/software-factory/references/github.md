@@ -89,6 +89,7 @@ queue. A GitHub App for the agents makes visible who wrote what ([setup.md](setu
 | You see | It means | Do |
 | --- | --- | --- |
 | `quick` red | Check or affected tests failed | Builder: `gh run view <id> --log-failed` |
+| Pull request conflicts when the run wants to queue it | Something else landed on the same lines | Wait; the run sends it back to the builder and has the result reviewed. This does not count as one of the four rounds |
 | Pull request left the queue | It broke the train, or it conflicts with what landed before | Builder is woken: find the run with `gh run list --event merge_group`, bring in the target branch, fix |
 | `gate`: "The queue steering crashed" | The steering script failed, not the change | Dispatcher: read the job `plan` or `report`, file an issue |
 | Red train, and new runs of type `workflow_dispatch` | Every pull request of the train is tested on its own to find the culprit | Wait; the queue sorts itself |
