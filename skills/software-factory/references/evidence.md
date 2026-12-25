@@ -56,6 +56,8 @@ range 0.4 to 0.5 s, 20,000 orders). The remaining time is spent in the database.
 ## Where it is stored
 
 The issue receives a comment with each acceptance criterion, its result, and the pictures.
+For a bug, the comment starts with the cause and the test or check that catches it next
+time. Do not keep a separate collection of past bugs: search the issues instead.
 A video also appears as a moving picture, because GitHub does not play videos from a
 repository. The pull request contains the same information before landing, because the
 approval is based on it.
