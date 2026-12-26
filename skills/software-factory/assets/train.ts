@@ -232,12 +232,14 @@ export const startNext = (entries: readonly Queued[]): Queued[] => {
 
 /**
  * Who has to leave the queue: the first entry that is not green, once everything before it is. A train that is running
- * with it on board decides first, unless its own result comes from the search in a red train. A result of a stale commit
- * belongs to somebody else: two reports in the same second would otherwise also take out the next entry.
+ * with it on board decides first, unless its own result comes from the search in a red train. Once a commit is stale, the
+ * results from there on may belong to somebody who has left: two reports in the same second would otherwise also take out
+ * an innocent entry.
  */
 export const culprit = <T extends Queued>(entries: readonly T[]): T | undefined => {
-  const first = entries.find((entry) => entry.gate !== "success");
-  if (!first || isOpen(first) || first.stale) return undefined;
+  const at = entries.findIndex((entry) => entry.gate !== "success");
+  const first = entries[at];
+  if (!first || isOpen(first) || entries.slice(0, at + 1).some((entry) => entry.stale)) return undefined;
   const mayTurnGreen = !entries.some((entry) => entry.red) && running(entries).some((train) => train.carries.includes(first.sha));
   return mayTurnGreen ? undefined : first;
 };
