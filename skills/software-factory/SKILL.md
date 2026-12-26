@@ -153,6 +153,8 @@ Plain language, a few sentences. Say:
 Optional settings:
 
 - `careful`: stronger models and more effort. For hard or risky work.
+- `name`: a short name shown in the list of runs, when several build orders share one
+  issue.
 - `pullRequest`: number of an open pull request to take over instead of building anew.
 - `critical`: approval is needed even if no critical path is touched. When in doubt,
   set it.
@@ -177,7 +179,11 @@ many small build orders.
   double the reviews or leave users worse off in between. The builder has already fixed
   the last findings, and the extra round reviews that. Before you answer, write in the
   issue what is cut or simplified if it fails too. A run offers this once, and there is
-  no second run for the same build order.
+  no second run for the same build order, with one exception.
+- **Only small things left after the extra round:** if every open finding is about
+  wording, a picture, the look of one spot or a missing test, start one new run with
+  `pullRequest`, once per pull request. It reviews the whole pull request again, and a
+  critical change needs its approval again. Write in the issue which findings were left.
 - **Builder stopped at the time limit:** do not `resume` a paused `build` step. It starts
   again in a new thread and a new worktree. Let the builder finish in its own thread,
   cancel the run, and start a new one with `pullRequest`. `build-more` and `fix` steps
