@@ -6,6 +6,7 @@
 //     "gh": "gh" or "gh-agent", the command that acts on GitHub }
 // An approval is answered with: t3 workflow signal '{"choice":"Land"}' --run <run> --wait approve-<round>
 // A pull request that left the queue without being the cause: … '{"choice":"Queue again"}' … --wait requeue-<round>
+// Its own check is red because of something else: … '{"choice":"Check again"}' … --wait recheck-<round>
 // Not landed after four rounds, offered once: … '{"choice":"One more round"}' … --wait stuck-<round>
 import { execFile } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -77,7 +78,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 23, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 25, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -191,7 +192,8 @@ workflow(
     if (order.hotfix && !work.branch.startsWith("hotfix/")) return yield* stop(`Branch ${work.branch} does not start with hotfix/`);
     let reviewed: { patch: string; review: typeof Review.Type; shown: string } | undefined;
     let approved: { patch: string; by: string } | undefined; // the patch that was approved; merging the newest target branch does not change it
-    let removed = ""; // the commit the queue took out last
+    // The commit that was taken out of the queue or whose check was red last. If the builder pushes nothing, the cause is elsewhere.
+    let failed: { sha: string; at: "queue" | "check" } | undefined;
     const pr = { project, url: work.url };
     const number = String(work.number);
     const head = sh(gh, ["pr", "view", number, "-R", repo, "--json", "headRefOid", "-q", ".headRefOid"]);
@@ -199,6 +201,34 @@ workflow(
     let rounds = 4; // a round lost to somebody else's change or test does not count
     let extended = false; // the builder has fixed the findings of the last round, but nobody has reviewed that yet
     for (let round = 1; ; round++) {
+      const fix = (reason: string) =>
+        agent(`fix-${round}`, {
+          thread: built.thread,
+          timeout: "3 hours",
+          brief: `Pull request: ${work.url}. ${reason}\n\nTo fix something, find the cause, fix it on the same branch, run the check and the affected tests, push. ${LIMIT} ${FINISH} End your turn after the push.`,
+        });
+
+      yield* sleep(`settle-${round}`, "30 seconds");
+      // Nothing was pushed, so another test or the machine is the cause. Nobody repeats a test until it is green.
+      const elsewhere = failed && (yield* step(`head-${round}`, { returns: Schema.String }, head)) === failed.sha ? failed.at : undefined;
+      failed = undefined;
+      if (elsewhere) {
+        const queue = elsewhere === "queue";
+        const choice = queue ? "Queue again" : "Check again";
+        const again = yield* ask(`${queue ? "requeue" : "recheck"}-${round}`, {
+          kind: "stuck",
+          title: `${names}: ${queue ? "the queue took out the pull request" : "the check of the pull request is red"}, and its builder found the cause elsewhere (see the last comment there). ${choice} once that cause is fixed or the test is taken out.`,
+          choices: [choice, "Stop"],
+          links: [{ label: "Pull request", url: work.url }],
+        });
+        if (Option.isNone(again) || again.value.choice !== choice) return yield* stop(`${names}: not continued, PR ${work.url} is still open`);
+        rounds++;
+        if (!queue) {
+          rounds++;
+          yield* fix(`The cause of the red check was elsewhere and is dealt with. Merge the newest origin/${target} into your branch and push. If there is nothing to merge, start the failed jobs once more with "${gh} run rerun <run> --failed" instead. Change nothing else.`);
+          continue;
+        }
+      }
       if (round > rounds) {
         const after = extended ? "the extra round" : "four rounds";
         const answer = yield* ask(`stuck-${round}`, {
@@ -210,31 +240,12 @@ workflow(
         extended = true;
         rounds++;
       }
-      const fix = (reason: string) =>
-        agent(`fix-${round}`, {
-          thread: built.thread,
-          timeout: "3 hours",
-          brief: `Pull request: ${work.url}. ${reason}\n\nTo fix something, find the cause, fix it on the same branch, run the check and the affected tests, push. ${LIMIT} ${FINISH} End your turn after the push.`,
-        });
-
-      yield* sleep(`settle-${round}`, "30 seconds");
-      // Nothing was pushed, so another test or the machine is the cause. Nobody repeats a test until it is green.
-      if (removed && (yield* step(`head-${round}`, { returns: Schema.String }, head)) === removed) {
-        const again = yield* ask(`requeue-${round}`, {
-          kind: "stuck",
-          title: `${names}: the queue took out the pull request, and its builder found the cause elsewhere (see the last comment there). Queue it again once that cause is fixed or the test is taken out.`,
-          choices: ["Queue again", "Stop"],
-          links: [{ label: "Pull request", url: work.url }],
-        });
-        if (Option.isNone(again) || again.value.choice !== "Queue again") return yield* stop(`${names}: not queued again, PR ${work.url} is still open`);
-        rounds++;
-      }
-      removed = "";
       const checks = yield* pullRequests.wait(`checks-${round}`, pr, { until: "checks", timeout: "3 hours" });
       if (Option.isNone(checks)) return yield* stop("Tests did not come back in time");
       if (checks.value.state !== "open") return yield* stop(`PR is ${checks.value.state}`);
       if (checks.value.checks !== "passing") {
-        yield* fix(`The quick check of the pull request is ${checks.value.checks}. Read the failing job with "${gh} pr checks" and "${gh} run view --log-failed".`);
+        failed = { sha: yield* step(`red-${round}`, { returns: Schema.String }, head), at: "check" };
+        yield* fix(`The quick check of the pull request is ${checks.value.checks}. Read the failing job with "${gh} pr checks" and "${gh} run view --log-failed" and decide whether your change is the cause. If it is not, change and push nothing: name the failed test, the run and your reason in a comment on the pull request and end your turn.`);
         continue;
       }
 
@@ -448,7 +459,7 @@ workflow(
         break;
       }
       // A new commit would need a new test and maybe a new approval, so it is only made when this change is the cause.
-      removed = sha;
+      failed = { sha, at: "queue" };
       yield* fix(`The merge queue removed the pull request (${state}). First only find out why: find the failing run with "${gh} run list -R ${repo} --event merge_group", read its failed log, and decide whether your change is the cause, alone or together with the newest "${target}", or conflicts with it. If it is not, change and push nothing: name the failed test, the run and your reason in a comment on the pull request and end your turn; the dispatcher then decides when the pull request is queued again. If it is, merge the newest origin/${target} into your branch and fix it.`);
     }
 
