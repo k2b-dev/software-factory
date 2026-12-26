@@ -79,7 +79,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 26, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 27, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -198,6 +198,7 @@ workflow(
     const pr = { project, url: work.url };
     const number = String(work.number);
     const head = sh(gh, ["pr", "view", number, "-R", repo, "--json", "headRefOid", "-q", ".headRefOid"]);
+    const base = sh(gh, ["pr", "view", number, "-R", repo, "--json", "baseRefName", "-q", ".baseRefName"]);
 
     let rounds = 4; // a round lost to somebody else's change or test does not count
     let extended = false; // the builder has fixed the findings of the last round, but nobody has reviewed that yet
@@ -240,6 +241,15 @@ workflow(
         if (extended || Option.isNone(answer) || answer.value.choice !== "One more round") return yield* stop(`not landed after ${after}`);
         extended = true;
         rounds++;
+      }
+      // Reviews and statuses belong to the commit, not to the branch it lands on. A pull request of a line that points to main by
+      // mistake would take the whole line there.
+      const retarget = (found: string) =>
+        fix(`The pull request points to "${found}", but this build order is for "${target}". Change its base with "${gh} api -X PATCH repos/${repo}/pulls/${number} -f base=${target}". Make sure that its diff then holds only your change: if your branch did not start from origin/${target}, move your commits onto it. Then push, with an empty commit if there is nothing else, so that the checks run against the right branch.`);
+      const aimed = yield* step(`base-${round}`, { returns: Schema.String }, base);
+      if (aimed !== target) {
+        yield* retarget(aimed);
+        continue;
       }
       const checks = yield* pullRequests.wait(`checks-${round}`, pr, { until: "checks", timeout: "3 hours" });
       if (Option.isNone(checks)) return yield* stop("Tests did not come back in time");
@@ -403,12 +413,19 @@ workflow(
         approved = { patch, by };
       }
       // scripts/train.ts throws a pull request without these statuses out of the queue.
-      yield* step(`approved-${round}`, { returns: Schema.String },
+      const landsOn = yield* step(`approved-${round}`, { returns: Schema.String },
         Effect.gen(function* () {
+          const now = yield* base; // somebody may have changed it during the review
+          if (now !== target) return now;
           const set = (context: string, text: string) => sh(gh, ["api", `repos/${repo}/statuses/${sha}`, "-f", `context=${context}`, "-f", "state=success", "-f", `description=${text}`, "-q", ".state"]);
           if (order.critical || reason) yield* set("approval", `Approved by ${approved?.by ?? "an independent agent"}`);
-          return yield* set("review", "Independent review without findings");
+          yield* set("review", "Independent review without findings");
+          return target;
         }));
+      if (landsOn !== target) {
+        yield* retarget(landsOn);
+        continue;
+      }
 
       const queued = yield* step(
         `queue-${round}`,
