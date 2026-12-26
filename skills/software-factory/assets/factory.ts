@@ -67,8 +67,9 @@ const Approval = Schema.Struct({ land: Schema.Boolean, findings: Schema.Array(Fi
 
 // An agent that waits for something in the background has ended its turn, and the factory takes that as its result.
 const FINISH = "Your turn ends only with the finished result. Never end it while a command is still running or to wait for something: run long commands in the foreground and split them if they take too long for one call.";
-// T3 stops a turn at its limit. What is only on the machine is then out of reach for everyone else.
+// T3 stops a turn at its limit. What a builder has only on the machine, and what a reviewer has not submitted, is then lost.
 const LIMIT = "Your turn is stopped after three hours, finished or not. Push your branch as soon as the change works, and again after every later step.";
+const REVIEW_LIMIT = "Your turn is stopped after two hours, finished or not, and then nothing you found counts. Check the riskiest parts first and submit your result after 90 minutes at the latest. A criterion you could not check by then is a finding.";
 
 const cell = (text: string) => text.replaceAll("|", "\\|").replaceAll(/\s*\n\s*/g, "<br>");
 const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => [`| ${words.checked} | ${words.result} |`, "| --- | --- |", ...rows.map((row) => `| ${cell(row.criterion)} | ${cell(row.result)} |`)].join("\n");
@@ -76,7 +77,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 22, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 23, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -254,7 +255,7 @@ workflow(
           title: `Review ${names}, round ${round}`,
           timeout: "2 hours",
           returns: Review,
-          brief: `Review pull request ${work.url} in ${repo} as an independent reviewer. You did not write it.${useGh} Check out commit ${sha} detached, read AGENTS.md and the issues ${names}. Build order from the dispatcher:\n${order.order}\n\nTry out every acceptance criterion in the running app and return it in "evidence" with the result you saw, including measured numbers. For a visible change, also record it yourself as the verification skill describes: a video of the steps or pictures, for a bug before and after, only with made-up data; return the absolute paths in "files", at most six, named after what they show. Then try to break the change. A finding stops the pull request, so report only what you have seen: a problem a user would notice, a missing part of the issues, evidence that is missing or does not show the change, a test that proves nothing, a security risk, private data, in a public repository also internal names, addresses or pictures, documentation that is now wrong. Problems that existed before do not count unless the change makes them worse. Ignore taste. Put anything else that is worth the time of a person into "later" as a new issue with title and text, at most three, after a search that it does not exist yet. Write everything you return in the language AGENTS.md uses for people, evidence and findings included. Change nothing, push nothing, do not comment on GitHub yourself, start no subagents. ${FINISH} If the pull request already has review threads, read the answers first; repeat a finding only if the answer does not hold. "approved" is true only without findings. Each finding is one problem: what goes wrong, when, and why it matters, in plain words. "shown" is the command or the steps, the result, and what it should have been. Add "file" and "line" of the new version if it belongs to a place in the diff. Set "critical" to the reason in a few words if AGENTS.md calls this kind of change critical, even if no critical path is touched; leave it out otherwise. For a critical change (critical paths: ${rules.critical.join(", ") || "none"}${order.critical ? "; this build order is critical" : ""}), "safety" names the one fact that makes it safe and how you proved it with a run or a test, or says that you could not prove it. For an issue labeled "bug", "cause" says in one sentence what was wrong, and "guard" names the test or check that fails if the bug comes back; confirm that it fails without the fix. No such test is a finding, unless the pull request explains why none is possible; then "guard" gives that reason. Leave both out for everything else. "summary" is one sentence, in the language of the pull request: what this commit changes for the person using the app. "folder" is the absolute path of your worktree.`,
+          brief: `Review pull request ${work.url} in ${repo} as an independent reviewer. You did not write it.${useGh} Check out commit ${sha} detached, read AGENTS.md and the issues ${names}. Build order from the dispatcher:\n${order.order}\n\nTry out every acceptance criterion in the running app and return it in "evidence" with the result you saw, including measured numbers. For a visible change, also record it yourself as the verification skill describes: a video of the steps or pictures, for a bug before and after, only with made-up data; return the absolute paths in "files", at most six, named after what they show. Then try to break the change. A finding stops the pull request, so report only what you have seen: a problem a user would notice, a missing part of the issues, evidence that is missing or does not show the change, a test that proves nothing, a security risk, private data, in a public repository also internal names, addresses or pictures, documentation that is now wrong. Problems that existed before do not count unless the change makes them worse. Ignore taste. Put anything else that is worth the time of a person into "later" as a new issue with title and text, at most three, after a search that it does not exist yet. Write everything you return in the language AGENTS.md uses for people, evidence and findings included. Change nothing, push nothing, do not comment on GitHub yourself, start no subagents. ${REVIEW_LIMIT} ${FINISH} If the pull request already has review threads, read the answers first; repeat a finding only if the answer does not hold. "approved" is true only without findings. Each finding is one problem: what goes wrong, when, and why it matters, in plain words. "shown" is the command or the steps, the result, and what it should have been. Add "file" and "line" of the new version if it belongs to a place in the diff. Set "critical" to the reason in a few words if AGENTS.md calls this kind of change critical, even if no critical path is touched; leave it out otherwise. For a critical change (critical paths: ${rules.critical.join(", ") || "none"}${order.critical ? "; this build order is critical" : ""}), "safety" names the one fact that makes it safe and how you proved it with a run or a test, or says that you could not prove it. For an issue labeled "bug", "cause" says in one sentence what was wrong, and "guard" names the test or check that fails if the bug comes back; confirm that it fails without the fix. No such test is a finding, unless the pull request explains why none is possible; then "guard" gives that reason. Leave both out for everything else. "summary" is one sentence, in the language of the pull request: what this commit changes for the person using the app. "folder" is the absolute path of your worktree.`,
         });
         review = answer.value;
         folders.push(review.folder);
@@ -362,7 +363,7 @@ workflow(
             title: `Approve ${names}, round ${round}`,
             timeout: "2 hours",
             returns: Approval,
-            brief: `Decide whether pull request ${work.url} in ${repo} may land. It is a critical change${reason ? `: ${reason}` : ""}. You neither wrote nor reviewed it.${useGh} Check out commit ${sha} detached, read AGENTS.md, the issues ${names} with their decisions, the review threads and the whole diff yourself. The reviewer calls it safe because: ${safety ?? "no reason given"}. Do not rely on that, try to refute it with a run or a test. Look for wrong amounts, lost or doubled data, payments or messages, access for someone who should not have it, a migration that breaks the running version or fails on existing data, and what happens if it stops halfway or runs twice. Do not repeat the general review. "land" is true only if you read the whole diff and nothing speaks against it. A problem you have seen goes into "findings", with "land" false; "shown" is the command or the steps, the result, and what it should have been. You do not decide alone, and put one clear question with your recommendation into "question", if a doubt remains or you could not prove that it is safe; if rules, issues or earlier decisions contradict each other; if it changes a business rule and no decision in the issue says so; if it gives anyone more rights or access; if a migration changes or deletes existing data; or if it changes the rules for critical changes, reviews, approvals or the queue. Otherwise leave "question" out. "reason" says in two sentences why it may land or what stops it. Write everything you return in the language AGENTS.md uses for people, in plain words. Change nothing, push nothing, do not comment on GitHub yourself, start no subagents. ${FINISH} "folder" is the absolute path of your worktree.`,
+            brief: `Decide whether pull request ${work.url} in ${repo} may land. It is a critical change${reason ? `: ${reason}` : ""}. You neither wrote nor reviewed it.${useGh} Check out commit ${sha} detached, read AGENTS.md, the issues ${names} with their decisions, the review threads and the whole diff yourself. The reviewer calls it safe because: ${safety ?? "no reason given"}. Do not rely on that, try to refute it with a run or a test. Look for wrong amounts, lost or doubled data, payments or messages, access for someone who should not have it, a migration that breaks the running version or fails on existing data, and what happens if it stops halfway or runs twice. Do not repeat the general review. "land" is true only if you read the whole diff and nothing speaks against it. A problem you have seen goes into "findings", with "land" false; "shown" is the command or the steps, the result, and what it should have been. You do not decide alone, and put one clear question with your recommendation into "question", if a doubt remains or you could not prove that it is safe; if rules, issues or earlier decisions contradict each other; if it changes a business rule and no decision in the issue says so; if it gives anyone more rights or access; if a migration changes or deletes existing data; or if it changes the rules for critical changes, reviews, approvals or the queue. Otherwise leave "question" out. "reason" says in two sentences why it may land or what stops it. Write everything you return in the language AGENTS.md uses for people, in plain words. Change nothing, push nothing, do not comment on GitHub yourself, start no subagents. ${REVIEW_LIMIT} ${FINISH} "folder" is the absolute path of your worktree.`,
           });
           const { land, findings } = decided.value;
           because = decided.value.reason;
@@ -431,18 +432,19 @@ workflow(
       }
       if (state === "merged") {
         const { later } = review;
-        yield* step(
-          "report",
-          { returns: Schema.Array(Schema.String) },
-          Effect.gen(function* () {
-            for (const n of order.issues)
-              yield* sh(gh, ["issue", "comment", String(n), "-R", repo, "--body", `## ${words.evidence}\n\n${words.landed(target, work.url)}\n\n${evidence}`]);
-            const made = [];
-            for (const { title, text } of later)
-              made.push(yield* sh(gh, ["issue", "create", "-R", repo, "--label", "new", "--title", title, "--body", `${text}\n\n${words.noticed} ${work.url}.`]));
-            return made;
-          }),
-        );
+        // One step for each entry: when GitHub fails in between, a resumed run does not write the earlier ones again.
+        for (const n of order.issues)
+          yield* step(
+            `report-${n}`,
+            { returns: Schema.String },
+            sh(gh, ["issue", "comment", String(n), "-R", repo, "--body", `## ${words.evidence}\n\n${words.landed(target, work.url)}\n\n${evidence}`]),
+          );
+        for (const [i, { title, text }] of later.entries())
+          yield* step(
+            `later-${i + 1}`,
+            { returns: Schema.String },
+            sh(gh, ["issue", "create", "-R", repo, "--label", "new", "--title", title, "--body", `${text}\n\n${words.noticed} ${work.url}.`]),
+          );
         break;
       }
       // A new commit would need a new test and maybe a new approval, so it is only made when this change is the cause.
@@ -453,18 +455,19 @@ workflow(
     const kept = yield* cleanUp();
 
     if (order.hotfix && target === "main") {
-      const notes = yield* step(
-        "catch-up",
+      const lines = yield* step(
+        "lines",
         { returns: Schema.Array(Schema.String) },
-        Effect.gen(function* () {
-          const lines = (yield* sh(gh, ["api", "--paginate", `repos/${repo}/git/matching-refs/heads/line/`, "-q", '.[].ref | ltrimstr("refs/heads/")'])).split("\n").filter(Boolean);
-          const made = [];
-          for (const line of lines)
-            made.push(yield* sh(gh, ["issue", "create", "-R", repo, "--label", "catch-up", "--title", `Catch-up: ${names} on ${line}`,
-              "--body", `The hotfix ${work.url} landed on main. Answer for ${line}: taken over, rebuilt, or does not apply. While this note is open, ${line} cannot land on main.`]));
-          return made;
-        }),
+        sh(gh, ["api", "--paginate", `repos/${repo}/git/matching-refs/heads/line/`, "-q", '.[].ref | ltrimstr("refs/heads/")']).pipe(Effect.map((text) => text.split("\n").filter(Boolean))),
       );
+      const notes = [];
+      for (const line of lines)
+        notes.push(yield* step(
+          `catch-up-${line}`,
+          { returns: Schema.String },
+          sh(gh, ["issue", "create", "-R", repo, "--label", "catch-up", "--title", `Catch-up: ${names} on ${line}`,
+            "--body", `The hotfix ${work.url} landed on main. Answer for ${line}: taken over, rebuilt, or does not apply. While this note is open, ${line} cannot land on main.`]),
+        ));
       return { pullRequest: work.url, catchUp: notes, kept };
     }
     return { pullRequest: work.url, kept };
