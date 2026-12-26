@@ -25,9 +25,10 @@ repositories really maintain the same script.
 
 1. **Tests first.** The full test must be reliable and split into packets of about
    10 minutes. A flaky test stops every train, so fix or remove it before this step.
-2. Copy `assets/tests.yml`, `assets/train.ts`, `assets/tests.ts` and
+2. Copy `assets/tests.yml`, `assets/queue.yml`, `assets/train.ts`, `assets/tests.ts` and
    `assets/factory.json`. Adapt `tests.ts` to the way the repository finds affected
-   tests. `train.ts` needs no change.
+   tests. `train.ts` needs no change as long as the jobs in `tests.yml` keep their names:
+   it reads from the jobs `plan`, `full` and `report` whether a train is running.
 3. List the critical paths in `factory.json`. Always include `factory.json`,
    `AGENTS.md`, `.github/**` and the scripts that decide what is tested.
    Set `"language": "de"` if people read German; the default is English.
@@ -42,8 +43,8 @@ repositories really maintain the same script.
 7. Register runners (below), then create the ruleset for `main`:
    - required status `gate`, set only by `scripts/train.ts`;
    - merge queue with "Only merge non-failing pull requests" off, so that one full
-     test can count for the whole train, and with a waiting time well above the
-     duration of a full test;
+     test can count for the whole train. A pull request may wait for the running train
+     before its own test starts, so set the waiting time to at least three full tests;
    - no direct push, no force push, no deletion.
 8. For each line: a ruleset for `line/<name>` with the same queue, but merge method
    **merge commit**. Create the label `catch-up` for catch-up notes. Before the first
@@ -72,7 +73,10 @@ repositories really maintain the same script.
     The last command must print `x-access-token`. The empty value removes the helpers from
     the global settings, so a push without a token fails and does not use the person's
     account. A person who pushes from this clone also pushes as the App.
-11. Prove it with small changes before real work: two pull requests in one train, a
+11. Put `assets/gh-wait` in the PATH of the machine on which the agents work. All agents of
+    one account share the hourly limit of the git host, and loops that ask for the state of
+    a test run use it up quickly. An unchanged answer to `gh-wait` does not count.
+12. Prove it with small changes before real work: two pull requests in one train, a
     train that breaks only when combined, a hotfix, a blocked line, an approval.
 
 ## Runners
@@ -96,6 +100,13 @@ Learned in the trial; `train.ts` handles all of it:
 
 - It starts one full test per pull request in the queue. Only the last one may test,
   and it reports for the train.
+- It also starts tests for pull requests that arrive while a train is running. Several
+  full tests then compete for the same runners and all of them get slower. Later
+  arrivals wait, and the report of the running train starts the next one.
+- When a pull request leaves the queue, it builds the ones behind it anew only some
+  seconds later. Until then their old results belong to somebody else. `train.ts`
+  recognizes this by the first parent of a commit, which works for the merge methods
+  squash and merge, not for rebase.
 - It keeps a red pull request in the queue as long as a later one could turn green.
 - A commit keeps its status on every branch. The head of a line is already green, so
   the block by catch-up notes must run inside the queue.

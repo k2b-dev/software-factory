@@ -1,0 +1,37 @@
+# The report of a train starts the next one (scripts/train.ts). If a run ends without a report, for example after a
+# forced cancel, nobody does. This starts whatever then waits in a queue without a run.
+name: Queue
+
+on:
+  schedule:
+    - cron: "3-59/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: read
+  pull-requests: write
+  statuses: write
+  actions: write
+
+concurrency:
+  group: queue
+
+jobs:
+  next:
+    runs-on: [self-hosted, hotfix]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: oven-sh/setup-bun@v2
+      # main and every line have a queue of their own. A problem in one must not stop the others.
+      - run: |
+          failed=0
+          for branch in main $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/line/'); do
+            echo "$branch"
+            BASE_REF=$branch bun scripts/train.ts next || failed=1
+          done
+          exit $failed
+        env:
+          TOKEN: ${{ github.token }}

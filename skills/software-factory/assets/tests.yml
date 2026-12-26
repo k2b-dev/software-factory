@@ -4,6 +4,8 @@
 #   hotfix  reserved: tests of a hotfix (branch hotfix/…) and the short jobs that steer the queue
 # main and every line require the commit status "gate", which only scripts/train.ts sets.
 name: Tests
+# scripts/train.ts finds the runs it started for a waiting entry by this name.
+run-name: ${{ inputs.sha && format('Train {0}', inputs.sha) || '' }}
 
 on:
   pull_request:
@@ -13,7 +15,7 @@ on:
       files:
         description: Test files, separated by spaces
       sha:
-        description: Commit of a red train that needs its own full test
+        description: Commit in the queue that needs its own full test, set by train.ts
 
 permissions:
   contents: read
@@ -43,6 +45,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bun scripts/train.ts check
+        env:
+          BASE_REF: ${{ github.base_ref }}
       - run: bun scripts/tests.ts affected "$BASE"
         env:
           BASE: origin/${{ github.base_ref }}
@@ -78,23 +82,25 @@ jobs:
       statuses: write
       actions: write
     outputs:
-      role: ${{ steps.role.outputs.role || 'lead' }}
-      place: ${{ steps.role.outputs.place || 'train' }}
+      role: ${{ steps.role.outputs.role }}
+      place: ${{ steps.role.outputs.place }}
       packets: ${{ steps.packets.outputs.packets }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0, ref: "${{ env.TEST_SHA }}" }
       - uses: oven-sh/setup-bun@v2
       - id: role
-        if: github.event_name == 'merge_group'
         # The queue is steered by the script on main, not by the one a pull request brings along.
         run: |
           git show "origin/main:scripts/train.ts" >"$RUNNER_TEMP/train.ts" || cp scripts/train.ts "$RUNNER_TEMP/train.ts"
           bun "$RUNNER_TEMP/train.ts" plan
       - id: packets
-        run: echo "packets=$(bun scripts/tests.ts packets 2 $BASE)" >>"$GITHUB_OUTPUT"
+        # Compared with the target branch and not with the entry in front, which may be a hotfix without a result.
+        run: |
+          if [ "$SCOPE" = affected ]; then base="origin/${BASE_REF#refs/heads/}"; else base=""; fi
+          echo "packets=$(bun scripts/tests.ts packets 2 $base)" >>"$GITHUB_OUTPUT"
         env:
-          BASE: ${{ steps.role.outputs.place == 'hotfix' && github.event.merge_group.base_sha || '' }}
+          SCOPE: ${{ steps.role.outputs.scope }}
 
   full:
     needs: plan
@@ -115,7 +121,7 @@ jobs:
         env:
           FILES: ${{ matrix.files }}
 
-  # Riding along: no report. The last one of the train reports for it.
+  # Riding along or waiting: no report. The last one of the train reports for it and starts the next train.
   report:
     needs: [quick, plan, full]
     if: always() && !inputs.files && needs.plan.outputs.role != 'ride'

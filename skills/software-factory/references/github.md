@@ -5,7 +5,8 @@ hands out the tests. Our runners fetch those tests. Nothing else connects the tw
 the run calls `gh`, and GitHub starts `.github/workflows/tests.yml`.
 
 "Workflow" means two things here. The **T3 workflow** (`factory.ts`) moves one build
-order forward. The **GitHub workflow** (`tests.yml`) only tests and steers the queue.
+order forward. The **GitHub workflow** (`tests.yml`) only tests and steers the queue. A second
+one (`queue.yml`) starts a waiting pull request that no run started, every ten minutes.
 
 ## One change, step by step
 
@@ -19,8 +20,8 @@ order forward. The **GitHub workflow** (`tests.yml`) only tests and steers the q
 | 6 | Approval, if critical | Approver; project lead if a question is open | Pull request, `t3 workflow questions` |
 | 7 | Puts exactly the reviewed commit into the queue | Run | `github.com/<repo>/queue/<branch>` |
 | 8 | GitHub puts the change on top of the target branch and of everything ahead of it, on a temporary branch, and starts the job `plan` | GitHub | `gh run list --event merge_group` |
-| 9 | `plan` decides: last of the train tests (`full`), all others wait for it | `scripts/train.ts` | log of the job `plan` |
-| 10 | `report` sets `gate` for the whole train; green lands as one commit per pull request | `scripts/train.ts`, GitHub | `gh pr view <n> --json state,mergedAt` |
+| 9 | `plan` decides: the last of the train tests (`full`) for all of them. While a train of the same target branch is running, new arrivals wait without tests and go together with the next one. A hotfix tests at once | `scripts/train.ts` | log of the job `plan` |
+| 10 | `report` sets `gate` for the whole train and starts the next one; green lands as one commit per pull request | `scripts/train.ts`, GitHub | `gh pr view <n> --json state,mergedAt` |
 
 After landing, the run adds the evidence to every issue as a comment and creates new
 issues for what the reviewer noticed but did not count as a finding.
@@ -59,6 +60,8 @@ it by hand, and never re-create a pull request to get rid of a red one.
   reason why it is not a problem.
 - Pushes only to the own branch. Ends the turn after the push; the run waits for the
   tests and wakes the builder when something is red.
+- Waits for a test run it started by hand with `gh-wait <run id>`, never with a loop
+  around `gh run view`.
 - Brings in the target branch with `git fetch origin && git merge origin/<target>`,
   never with a force push while the pull request is in the queue.
 
@@ -99,10 +102,11 @@ queue. A GitHub App for the agents makes visible who wrote what ([setup.md](setu
 | Pull request conflicts when the run wants to queue it | Something else landed on the same lines | Wait; the run sends it back to the builder and has the result reviewed. This does not count as one of the four rounds |
 | Pull request left the queue | It broke the train, or it conflicts with what landed before | Builder is woken: find the run with `gh run list --event merge_group`, bring in the target branch, fix |
 | `gate`: "The queue steering crashed" | The steering script failed, not the change | Dispatcher: read the job `plan` or `report`, file an issue |
-| Red train, and new runs of type `workflow_dispatch` | Every pull request of the train is tested on its own to find the culprit | Wait; the queue sorts itself |
+| Pull request waits in the queue and no test runs for it | Another train of the same target branch is running | Wait; the next train takes it along. If nothing starts within about 20 minutes after that train, read the last run of the workflow "Queue" |
+| New runs named "Train" and a commit | The next train, or after a red train the test of each pull request on its own to find the culprit | Wait; the queue sorts itself |
 | Pull request of a line leaves the queue at once | A catch-up note is open | Line lead: answer the note |
 | Jobs stay "queued" | No runner with that label is free or online | Dispatcher: look at the runners before starting more. If the runner is gone for good, end the run with `gh api -X POST repos/<repo>/actions/runs/<id>/force-cancel`; a normal cancel waits for the runner |
-| Leaves the queue although nothing is red | The full test took longer than the waiting time in the ruleset | Dispatcher: read the last `merge_group` run |
+| Leaves the queue although nothing is red | Waiting for the running train and its own test took longer than the waiting time in the ruleset | Dispatcher: read the last `merge_group` run |
 
 A red `merge_group` run is not always about the pull request it is named after: the
 last one in the train tests for all. Read which file failed before you change code.
