@@ -35,12 +35,12 @@ const Rules = Schema.Struct({ critical: Schema.Array(Schema.String), language: S
 // The file is part of the repository, so it can only choose between these names and never bring a command of its own.
 const GH = ["gh", "gh-agent"];
 const WORDS = {
-  en: { checked: "Checked", result: "Result", evidence: "Evidence", safe: "Why it is safe", shown: "Shown by", cause: "Cause", guard: "Caught next time by", approval: "Approval", answered: "Landing confirmed by the project lead after this question",
+  en: { checked: "Checked", result: "Result", evidence: "Evidence", safe: "Why it is safe", shown: "Shown by", cause: "Cause", guard: "Caught next time by", approval: "Approval", answered: "Landing confirmed by the project lead after this question", timed: "Landing confirmed after this question",
     clean: (sha: string, round: number) => `Review without findings for ${sha} (round ${round}).`,
     found: (round: number, count: number) => `Review by an agent, round ${round}: ${count} finding(s).`,
     landed: (target: string, url: string) => `Landed on \`${target}\` with ${url}, not deployed yet.`,
     stopped: "An agent could not start with this yet.", noticed: "Noticed by the reviewer of" },
-  de: { checked: "Geprüft", result: "Ergebnis", evidence: "Nachweis", safe: "Warum es sicher ist", shown: "Gezeigt durch", cause: "Ursache", guard: "Schutz", approval: "Freigabe", answered: "Landung bestätigt von der Projektleitung auf diese Frage",
+  de: { checked: "Geprüft", result: "Ergebnis", evidence: "Nachweis", safe: "Warum es sicher ist", shown: "Gezeigt durch", cause: "Ursache", guard: "Schutz", approval: "Freigabe", answered: "Landung bestätigt von der Projektleitung auf diese Frage", timed: "Landung bestätigt nach dieser Frage",
     clean: (sha: string, round: number) => `Review ohne Befund für ${sha} (Runde ${round}).`,
     found: (round: number, count: number) => `Review durch einen Agenten, Runde ${round}: ${count} Befund(e).`,
     landed: (target: string, url: string) => `Auf \`${target}\` gelandet mit ${url}, noch nicht live.`,
@@ -79,7 +79,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 28, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 29, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -377,6 +377,7 @@ workflow(
         let by = "an independent agent";
         let question = order.hold;
         let because = "";
+        let doubt = ""; // what the approver asks. "hold" alone is a matter of timing, and a line lead or the dispatcher may answer it.
         if (order.critical || reason) {
           const decided = yield* agent(`approval-${round}`, {
             project,
@@ -396,7 +397,8 @@ workflow(
             continue;
           }
           // Without a clear yes the project lead is asked, also if the approver left the question empty.
-          question = [order.hold, decided.value.question?.trim() || (land ? "" : because.trim() || "The approver did not say yes and gave no reason.")].filter(Boolean).join(" ");
+          doubt = decided.value.question?.trim() || (land ? "" : because.trim() || "The approver did not say yes and gave no reason.");
+          question = [order.hold, doubt].filter(Boolean).join(" ");
         }
         if (question) {
           const answered = yield* ask(`approve-${round}`, {
@@ -406,10 +408,10 @@ workflow(
             links: [{ label: "PR and evidence", url: work.url }],
           });
           if (Option.isNone(answered) || answered.value.choice !== "Land") return yield* stop("not approved");
-          by = "the project lead";
+          if (doubt) by = "the project lead";
         }
         yield* step(`publish-approval-${round}`, { returns: Schema.String },
-          sh(gh, ["pr", "comment", number, "-R", repo, "--body", [`**${words.approval}** (${sha.slice(0, 8)}): ${because}`, question && `**${words.answered}:** ${question}`].filter(Boolean).join("\n\n")]));
+          sh(gh, ["pr", "comment", number, "-R", repo, "--body", [because && `**${words.approval}** (${sha.slice(0, 8)}): ${because}`, question && `**${doubt ? words.answered : words.timed}:** ${question}`].filter(Boolean).join("\n\n")]));
         approved = { patch, by };
       }
       // scripts/train.ts throws a pull request without these statuses out of the queue.
