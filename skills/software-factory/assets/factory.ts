@@ -450,15 +450,17 @@ workflow(
         continue;
       }
 
+      const look = sh(gh, ["api", "graphql", "-F", `n=${number}`, "-f", `o=${repo.split("/")[0]}`, "-f", `r=${repo.split("/")[1]}`, "-f",
+        "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){merged mergeQueueEntry{state}}}}",
+        "-q", '.data.repository.pullRequest | if .merged then "merged" elif .mergeQueueEntry then "queued" else "removed" end']);
       let state = "queued";
       for (let minute = 1; state === "queued" && minute <= 200; minute++) {
         yield* sleep(`landing-${round}-${minute}`, "90 seconds");
         state = yield* step(
           `state-${round}-${minute}`,
           { returns: Schema.String },
-          sh(gh, ["api", "graphql", "-F", `n=${number}`, "-f", `o=${repo.split("/")[0]}`, "-f", `r=${repo.split("/")[1]}`, "-f",
-            "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){merged mergeQueueEntry{state}}}}",
-            "-q", '.data.repository.pullRequest | if .merged then "merged" elif .mergeQueueEntry then "queued" else "removed" end']),
+          // GitHub takes a pull request out of the queue a moment before it counts as merged, so "removed" needs a second look.
+          look.pipe(Effect.flatMap((seen) => (seen === "removed" ? Effect.sleep("30 seconds").pipe(Effect.andThen(look)) : Effect.succeed(seen)))),
         );
       }
       if (state === "merged") {
