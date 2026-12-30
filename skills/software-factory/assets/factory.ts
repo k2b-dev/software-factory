@@ -14,13 +14,36 @@ import { tmpdir } from "node:os";
 import { basename, extname, join, matchesGlob } from "node:path";
 import { promisify } from "node:util";
 
-const { workflow, step, agent, ask, stop, sleep, title, tags, within, pullRequests } = T3;
+const { workflow, step, agent, ask, stop, sleep, title, tags, within } = T3;
 const run = promisify(execFile);
 const sh = (command: string, args: string[]) =>
   Effect.tryPromise({
     try: async () => (await run(command, args, { timeout: 120_000, maxBuffer: 20_000_000 })).stdout.trim(),
     catch: (cause) => new Error(`${command} ${args.slice(0, 3).join(" ")}: ${String((cause as { stderr?: string }).stderr ?? cause).slice(-600)}`),
   });
+
+// Where the check of a pull request stands: passing, failing, conflict, merged, closed, or "pending" with the reason if GitHub did not answer.
+// It asks the REST interface with the repository's own command. T3's own waiting spends the GraphQL quota of one account, and
+// when that was used up, every waiting run stood still until the next hour.
+const checkState = async (gh: string, repo: string, number: string): Promise<string> => {
+  const api = async (path: string, query: string) =>
+    (await run(gh, ["api", "--paginate", `repos/${repo}/${path}`, "-q", query], { timeout: 60_000, maxBuffer: 20_000_000 })).stdout.trim();
+  try {
+    const [state, merged, sha, mergeable] = (await api(`pulls/${number}`, "[.state, .merged, .head.sha, .mergeable] | @tsv")).split("\t");
+    if (state !== "open") return merged === "true" ? "merged" : "closed";
+    const jobs = (await api(`commits/${sha}/check-runs?per_page=100`, '.check_runs[] | [.name, .status, .conclusion // ""] | @tsv')).split("\n").map((line) => line.split("\t"));
+    const statuses = (await api(`commits/${sha}/status?per_page=100`, ".statuses[] | [.context, .state] | @tsv")).split("\n").map((line) => line.split("\t"));
+    // "gate" sums up the tests that count, in one repository as a job, in another as a status. Runs started by hand do not count.
+    const [, status, result = status] = [...jobs, ...statuses].find(([name]) => name === "gate") ?? [];
+    if (result === "success") return "passing";
+    // GitHub starts no tests while the pull request conflicts with its target.
+    if (!status && mergeable === "false") return "conflict";
+    // After a restart the old red result stays until the new one is there.
+    return !result || result === "pending" || jobs.some(([name, status]) => name && status !== "completed") ? "pending" : "failing";
+  } catch (cause) {
+    return `pending: ${String((cause as { stderr?: string }).stderr ?? cause).trim().slice(-300)}`;
+  }
+};
 
 const claude = (model: string, effort: string) => ({ instanceId: "claudeAgent", model, options: [{ id: "effort", value: effort }] });
 // Builders at the same time, for a repository that needs another number than 3.
@@ -79,7 +102,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 29, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 34, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -195,7 +218,6 @@ workflow(
     let approved: { patch: string; by: string } | undefined; // the patch that was approved; merging the newest target branch does not change it
     // The commit that was taken out of the queue or whose check was red last. If the builder pushes nothing, the cause is elsewhere.
     let failed: { sha: string; at: "queue" | "check" } | undefined;
-    const pr = { project, url: work.url };
     const number = String(work.number);
     const head = sh(gh, ["pr", "view", number, "-R", repo, "--json", "headRefOid", "-q", ".headRefOid"]);
     const base = sh(gh, ["pr", "view", number, "-R", repo, "--json", "baseRefName", "-q", ".baseRefName"]);
@@ -209,6 +231,8 @@ workflow(
           timeout: "3 hours",
           brief: `Pull request: ${work.url}. ${reason}\n\nTo fix something, find the cause, fix it on the same branch, run the check and the affected tests, push. ${LIMIT} ${FINISH} End your turn after the push.`,
         });
+
+      const resolve = () => fix(`The pull request conflicts with the newest "${target}". Merge origin/${target} into your branch and keep what both sides intended. Change nothing else.`);
 
       yield* sleep(`settle-${round}`, "30 seconds");
       // Nothing was pushed, so another test or the machine is the cause. Nobody repeats a test until it is green.
@@ -251,12 +275,22 @@ workflow(
         yield* retarget(aimed);
         continue;
       }
-      const checks = yield* pullRequests.wait(`checks-${round}`, pr, { until: "checks", timeout: "3 hours" });
-      if (Option.isNone(checks)) return yield* stop("Tests did not come back in time");
-      if (checks.value.state !== "open") return yield* stop(`PR is ${checks.value.state}`);
-      if (checks.value.checks !== "passing") {
+      let checks = "pending";
+      // On a busy day the tests wait for hours for a free runner. After 12 hours something is broken.
+      for (let look = 1; checks.startsWith("pending") && look <= 200; look++) {
+        if (look > 1) yield* sleep(`checks-${round}-${look}`, look <= 90 ? "2 minutes" : "5 minutes");
+        checks = yield* step(`check-${round}-${look}`, { returns: Schema.String }, Effect.promise(() => checkState(gh, repo, number)));
+      }
+      if (checks.startsWith("pending")) return yield* stop(`Tests did not come back in time (${checks})`);
+      if (checks === "merged" || checks === "closed") return yield* stop(`PR is ${checks}`);
+      if (checks === "conflict") {
+        rounds++;
+        yield* resolve();
+        continue;
+      }
+      if (checks !== "passing") {
         failed = { sha: yield* step(`red-${round}`, { returns: Schema.String }, head), at: "check" };
-        yield* fix(`The quick check of the pull request is ${checks.value.checks}. Read the failing job with "${gh} pr checks" and "${gh} run view --log-failed" and decide whether your change is the cause. If it is not, change and push nothing: name the failed test, the run and your reason in a comment on the pull request and end your turn.`);
+        yield* fix(`The quick check of the pull request is ${checks}. Read the failing job with "${gh} pr checks" and "${gh} run view --log-failed" and decide whether your change is the cause. If it is not, change and push nothing: name the failed test, the run and your reason in a comment on the pull request and end your turn.`);
         continue;
       }
 
@@ -448,7 +482,7 @@ workflow(
       );
       if (queued === "conflict") {
         rounds++;
-        yield* fix(`The pull request conflicts with the newest "${target}". Merge origin/${target} into your branch and keep what both sides intended. Change nothing else.`);
+        yield* resolve();
         continue;
       }
 
@@ -456,8 +490,10 @@ workflow(
         "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){merged mergeQueueEntry{state}}}}",
         "-q", '.data.repository.pullRequest | if .merged then "merged" elif .mergeQueueEntry then "queued" else "removed" end']);
       let state = "queued";
-      for (let minute = 1; state === "queued" && minute <= 200; minute++) {
-        yield* sleep(`landing-${round}-${minute}`, "90 seconds");
+      // No limit: only "removed" is work for the builder, and a push while it is queued would throw away the running train.
+      // GitHub takes out what gets no result in time.
+      for (let minute = 1; state === "queued"; minute++) {
+        yield* sleep(`landing-${round}-${minute}`, minute <= 200 ? "90 seconds" : "5 minutes");
         state = yield* step(
           `state-${round}-${minute}`,
           { returns: Schema.String },
