@@ -49,6 +49,8 @@ repositories really maintain the same script.
 8. For each line: a ruleset for `line/<name>` with the same queue, but merge method
    **merge commit**. Create the labels `catch-up` for catch-up notes and `live` for deployed hotfixes. Before the first
    train, start the night test for the line ([github.md](github.md), "Line lead").
+   A run into a line reads `factory.json` from `main` and from the line. Critical paths
+   that the line adds count too, and without the file on the line the run stops.
 9. Register the folder as a project in T3 and turn on Workflows in Settings → Labs.
 10. Recommended: a GitHub App for the agents, so that everyone sees what an agent wrote
     and what a person wrote. Put a command `gh-agent` in the PATH that calls `gh` with a

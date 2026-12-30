@@ -4,6 +4,7 @@
 // A repository takes part when factory.json exists on its main branch:
 //   { "critical": ["paths that need approval, as globs"], "language": "en" or "de", for what people read in issues,
 //     "gh": "gh" or "gh-agent", the command that acts on GitHub }
+// A long-lived line needs the file too. Its critical paths count in addition to those of main.
 // An approval is answered with: t3 workflow signal '{"choice":"Land"}' --run <run> --wait approve-<round>
 // A pull request that left the queue without being the cause: … '{"choice":"Queue again"}' … --wait requeue-<round>
 // Its own check is red because of something else: … '{"choice":"Check again"}' … --wait recheck-<round>
@@ -102,7 +103,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 35, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 36, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -403,7 +404,16 @@ workflow(
         { returns: Schema.Array(Schema.String) },
         Effect.gen(function* () {
           const files = (yield* sh(gh, ["api", "--paginate", `repos/${repo}/pulls/${number}/files`, "-q", ".[] | .filename, (.previous_filename // empty)"])).split("\n");
-          return files.filter((file) => rules.critical.some((pattern) => matchesGlob(file, pattern)));
+          // A long-lived line may list more paths than main. Both lists count, so a line can add protection but never remove it.
+          const patterns: string[] = [];
+          for (const branch of new Set(["main", target])) {
+            const list = yield* sh(gh, ["api", "-H", "Accept: application/vnd.github.raw+json", `repos/${repo}/contents/factory.json?ref=${encodeURIComponent(branch)}`]).pipe(
+              Effect.flatMap((text) => Effect.try(() => Schema.decodeUnknownSync(Rules)(JSON.parse(text)))),
+              Effect.mapError((cause) => new Error(`Cannot read the critical paths in factory.json on ${branch}: ${String((cause as { cause?: unknown }).cause ?? cause).slice(-300)}`)),
+            );
+            patterns.push(...list.critical);
+          }
+          return files.filter((file) => patterns.some((pattern) => matchesGlob(file, pattern)));
         }),
       );
       const reason = [touched.length > 0 ? touched.slice(0, 5).join(", ") : "", review.critical ?? ""].filter(Boolean).join("; ");
