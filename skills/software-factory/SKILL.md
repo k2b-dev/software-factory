@@ -160,6 +160,9 @@ Optional settings:
   set it.
 - `hold`: what has to be settled before the change may land, for example an answer from
   the client. The run builds and reviews, then asks and waits.
+- `reviewer`: `codex` lets a Codex model review instead of the usual one. The builder and
+  the approver stay the same. If the model is not available, the run pauses and does not
+  take another one. The reason is in the thread of the reviewer.
 - `hotfix`: only for the way described below.
 
 Solve one problem per pull request. Bundle issues only when they touch

@@ -47,6 +47,7 @@ const checkState = async (gh: string, repo: string, number: string): Promise<str
 };
 
 const claude = (model: string, effort: string) => ({ instanceId: "claudeAgent", model, options: [{ id: "effort", value: effort }] });
+const codex = (model: string, effort: string) => ({ instanceId: "codex", model, options: [{ id: "reasoningEffort", value: effort }] });
 // Builders at the same time, for a repository that needs another number than 3.
 const PLACES: Record<string, number> = {};
 
@@ -54,6 +55,8 @@ const MODELS = {
   normal: { builder: claude("claude-sonnet-5-6", "medium"), reviewer: claude("claude-opus-5-6", "medium") },
   careful: { builder: claude("claude-opus-5-6", "high"), reviewer: claude("claude-opus-5-6", "high") },
 };
+// Only for an order that asks for it. Building and the approval of critical changes stay with the models above.
+const CODEX_REVIEWER = { normal: codex("gpt-6.2-astra", "medium"), careful: codex("gpt-6.2-astra", "high") };
 
 const Rules = Schema.Struct({ critical: Schema.Array(Schema.String), language: Schema.optional(Schema.String), gh: Schema.optional(Schema.String) });
 // The file is part of the repository, so it can only choose between these names and never bring a command of its own.
@@ -82,6 +85,7 @@ const Order = Schema.Struct({
   careful: Schema.optional(Schema.Boolean), // stronger model and more effort for risky or hard work
   critical: Schema.optional(Schema.Boolean), // needs approval even if no critical path is touched
   hold: Schema.optional(Schema.String), // what has to be settled before it may land; the run then asks and waits
+  reviewer: Schema.optional(Schema.Literal("codex")), // who reviews instead of the usual model; if it is not available, the run pauses and never takes another one
   hotfix: Schema.optional(Schema.Boolean), // tests alone, goes to the front until it is live, then a catch-up note per open line
 });
 const Built = Schema.Struct({ stopped: Schema.optional(Schema.String), unfinished: Schema.optional(Schema.String), number: Schema.Number, url: Schema.String, branch: Schema.String, folder: Schema.String, summary: Schema.String });
@@ -103,13 +107,14 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 36, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 37, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
+    const reviewer = order.reviewer === "codex" ? CODEX_REVIEWER[order.careful ? "careful" : "normal"] : models.reviewer;
     const names = order.issues.map((n) => `#${n}`).join(", ");
     yield* title(`${order.hotfix ? "Hotfix " : ""}${names}${order.name ? ` ${order.name}` : ""} → ${target}`);
-    yield* tags([target, order.hotfix ? "hotfix" : "normal"]);
+    yield* tags([target, order.hotfix ? "hotfix" : "normal", ...(order.reviewer ? [`reviewer:${order.reviewer}`] : [])]);
 
     // Always read from main, so that no pull request can loosen its own rules.
     const rules = yield* step(
@@ -307,7 +312,7 @@ workflow(
       if (!review) {
         const answer = yield* agent(`review-${round}`, {
           project,
-          model: models.reviewer,
+          model: reviewer,
           workspace: { type: "worktree", baseRef: `origin/${target}`, startFromOrigin: true },
           title: `Review ${names}, round ${round}`,
           timeout: "2 hours",
