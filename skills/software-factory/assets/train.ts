@@ -193,7 +193,7 @@ export type Queued = {
 export type Decision = { role: "lead" | "ride" | "retry"; why: string };
 
 const isOpen = (entry: Queued) => !entry.gate && !entry.red;
-/** Hotfixes have their own runners, so they neither wait for a train nor hold one up. */
+/** Hotfixes have their own runners, so they do not wait for a train. One that jumps ahead still makes a running train start again. */
 const running = (entries: readonly Queued[]) => entries.filter((entry) => isOpen(entry) && !entry.hotfix && entry.run === "testing");
 
 /** What the run for `sha` does. `started` says that `next` started it, so later entries already count on it. */

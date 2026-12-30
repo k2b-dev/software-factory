@@ -250,7 +250,9 @@ For a bug that is live and urgent.
    it runs only the affected tests, on a reserved runner, and lands first. This is
    the one exception to the full test.
 4. Deploy it with the product lead's go. If `main` holds work that must not go live yet,
-   `AGENTS.md` says how to deploy from the live state.
+   `AGENTS.md` says how to deploy from the live state. If the hotfix goes live before it
+   lands on `main`, label its pull request `live`. It then goes to the end of the queue
+   instead of the front, because jumping ahead makes a running train start again.
 5. The run creates a **catch-up note** for every open line. The line lead answers with
    one of these and closes it:
    - **taken over**: the same code exists on the line;

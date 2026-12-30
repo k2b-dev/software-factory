@@ -47,7 +47,7 @@ repositories really maintain the same script.
      before its own test starts, so set the waiting time to at least three full tests;
    - no direct push, no force push, no deletion.
 8. For each line: a ruleset for `line/<name>` with the same queue, but merge method
-   **merge commit**. Create the label `catch-up` for catch-up notes. Before the first
+   **merge commit**. Create the labels `catch-up` for catch-up notes and `live` for deployed hotfixes. Before the first
    train, start the night test for the line ([github.md](github.md), "Line lead").
 9. Register the folder as a project in T3 and turn on Workflows in Settings → Labs.
 10. Recommended: a GitHub App for the agents, so that everyone sees what an agent wrote

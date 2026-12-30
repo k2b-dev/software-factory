@@ -58,7 +58,7 @@ const Order = Schema.Struct({
   careful: Schema.optional(Schema.Boolean), // stronger model and more effort for risky or hard work
   critical: Schema.optional(Schema.Boolean), // needs approval even if no critical path is touched
   hold: Schema.optional(Schema.String), // what has to be settled before it may land; the run then asks and waits
-  hotfix: Schema.optional(Schema.Boolean), // tests alone, goes to the front, then a catch-up note per open line
+  hotfix: Schema.optional(Schema.Boolean), // tests alone, goes to the front until it is live, then a catch-up note per open line
 });
 const Built = Schema.Struct({ stopped: Schema.optional(Schema.String), unfinished: Schema.optional(Schema.String), number: Schema.Number, url: Schema.String, branch: Schema.String, folder: Schema.String, summary: Schema.String });
 const Finding = Schema.Struct({ file: Schema.optional(Schema.String), line: Schema.optional(Schema.Number), text: Schema.String, shown: Schema.String });
@@ -433,8 +433,10 @@ workflow(
         `queue-${round}`,
         { returns: Schema.String },
         Effect.gen(function* () {
-          const id = yield* sh(gh, ["pr", "view", number, "-R", repo, "--json", "id", "-q", ".id"]);
-          const enqueue = sh(gh, ["api", "graphql", "-F", `jump=${order.hotfix === true}`, "-f", `id=${id}`, "-f", `sha=${sha}`, "-f",
+          // Whoever deploys a hotfix ahead of main labels its pull request "live". Then nobody waits for it any more, and it goes to the end:
+          // a jump makes GitHub rebuild every entry behind it, and a running train starts again from zero.
+          const [id, live] = (yield* sh(gh, ["pr", "view", number, "-R", repo, "--json", "id,labels", "-q", '[.id, any(.labels[]; .name == "live")] | @tsv'])).split("\t");
+          const enqueue = sh(gh, ["api", "graphql", "-F", `jump=${order.hotfix === true && live !== "true"}`, "-f", `id=${id}`, "-f", `sha=${sha}`, "-f",
             "query=mutation($id:ID!,$sha:GitObjectID!,$jump:Boolean){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha,jump:$jump}){mergeQueueEntry{position}}}", "-q", ".data.enqueuePullRequest.mergeQueueEntry.position"]);
           // Somebody may have queued it by hand in the meantime; queueing it again would fail.
           // A conflict means that something else landed on the same lines since the check. That is work for the builder, not a failure of the run.

@@ -84,6 +84,7 @@ visible in the pull request and the queue.
 | `ready` | The brief is complete. A run stops if an issue does not have this label | Project lead; dispatcher or line lead if nothing has to be decided |
 | `on-line` | Completed on a line, not yet on `main` | Line lead |
 | `catch-up` | A hotfix that still has to be handled on a line | Run |
+| `live` | On the pull request of a hotfix: already deployed, so it lands at the end of the queue | Whoever deploys it |
 | `area: …` | Responsible area, if there are several | Contact, project lead |
 
 There are no labels for priority. The dispatcher decides on the order of the work.
