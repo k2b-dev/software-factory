@@ -91,7 +91,7 @@ const Review = Schema.Struct({ approved: Schema.Boolean, findings: Schema.Array(
 const Approval = Schema.Struct({ land: Schema.Boolean, findings: Schema.Array(Finding), question: Schema.optional(Schema.String), reason: Schema.String, folder: Schema.String });
 
 // An agent that waits for something in the background has ended its turn, and the factory takes that as its result.
-const FINISH = "Your turn ends only with the finished result. Never end it while a command is still running or to wait for something: run long commands in the foreground and split them if they take too long for one call.";
+const FINISH = "Your turn ends only with the finished result. Never end it while a command is still running or to wait for something: run long commands in the foreground and split them if they take too long for one call. A submitted result counts only once your turn has ended: submit it as your last action and do nothing after it.";
 // T3 stops a turn at its limit. What a builder has only on the machine, and what a reviewer has not submitted, is then lost.
 const LIMIT = "Your turn is stopped after three hours, finished or not. Push your branch as soon as the change works, and again after every later step.";
 const REVIEW_LIMIT = "Your turn is stopped after two hours, finished or not, and then nothing you found counts. Check the riskiest parts first and submit your result after 90 minutes at the latest. A criterion you could not check by then is a finding.";
@@ -102,7 +102,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 34, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 35, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
