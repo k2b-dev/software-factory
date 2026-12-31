@@ -16,7 +16,7 @@ one (`queue.yml`) starts a waiting pull request that no run started, every ten m
 | 2 | Branch, commits, one pull request to the target branch | Builder | `gh pr view <n>` |
 | 3 | GitHub starts the job `quick`: check, affected tests, evidence | Agent runner | `gh pr checks <n>` |
 | 4 | Job `report` sets the commit status `gate` | Reserved runner | `gh pr checks <n>` |
-| 5 | Review of exactly this commit. Findings appear as a review on the pull request and the builder answers them; without findings, the run closes its threads and adds a comment with the evidence | Reviewer, builder, run | the pull request |
+| 5 | Review of exactly this commit: the first one covers the whole change, a later one only the correction, for a critical change always the whole. No review if only files listed under `noReview` changed. Findings appear as a review on the pull request and the builder answers them; without findings, the run closes its threads and adds a comment with the evidence | Reviewer, builder, run | the pull request |
 | 6 | Approval, if critical | Approver; project lead if a question is open | Pull request, `t3 workflow questions` |
 | 7 | Puts exactly the reviewed commit into the queue | Run | `github.com/<repo>/queue/<branch>` |
 | 8 | GitHub puts the change on top of the target branch and of everything ahead of it, on a temporary branch, and starts the job `plan` | GitHub | `gh run list --event merge_group` |
@@ -72,7 +72,8 @@ it by hand, and never re-create a pull request to get rid of a red one.
 **Reviewer**
 - Checks out the commit named in the brief. Returns findings to the run, which
   publishes them as one review at the lines they are about.
-- From the second round on, reads the answers first. Repeats a finding only if the
+- From the second round on, reads the answers first, and unless the change is critical,
+  reviews only what was changed since the last review. Repeats a finding only if the
   answer does not hold.
 
 **Line lead**
@@ -86,9 +87,10 @@ it by hand, and never re-create a pull request to get rid of a red one.
 
 Only the run queues a pull request, and nobody uses `gh pr merge`. The queue removes a
 pull request without the status `review` on its last commit. If it touches a critical
-path, it also needs the status `approval`. The run sets both. A pull request that somebody
-opened by hand lands through a build order with `pullRequest`: a builder takes it over,
-and the review follows as usual.
+path, it also needs the status `approval`. The run sets both. For a change without a review,
+the text of the status `review` says so. A pull request that somebody opened by
+hand lands through a build order with `pullRequest`: a builder takes it over, and the
+review follows as usual.
 
 **People** may comment on a pull request at any time. The run closes only the threads of
 the reviewer; what a person wrote, that person closes. The approver reads open threads

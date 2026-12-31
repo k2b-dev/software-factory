@@ -31,7 +31,7 @@ the name in brackets when you write German.
 | **Dispatcher** (Bauleitung) | one agent | What comes next, which issues form one build order, how thorough, when enough is running; makes issues ready that need no decision | Decides business questions, approves critical changes, deploys |
 | **Line lead** (Linienleitung) | one agent per line | How one line is cut into build orders and keeps up with `main` | Goes around the queue, closes a catch-up note without an answer |
 | **Builder** (Bauagent) | one agent per run | How the build order is solved | Lands anything, widens the build order, starts other agents |
-| **Reviewer** (Reviewagent) | one agent per review | Whether a pull request has real problems | Changes the pull request, reviews their own work |
+| **Reviewer** (Reviewagent) | one agent per pull request, a new one for every review of a critical change | Whether a pull request has real problems | Changes the pull request, reviews their own work |
 | **Approver** (Freigabeagent) | one agent per critical change | Whether a critical change without open questions may land | Builds or reviews the same change, decides in doubt |
 
 There is one project lead and one dispatcher per repository. The project lead does the
@@ -88,8 +88,10 @@ directly. Add a contact when another person gives regular input.
    criterion. See [Review](#review) for what counts as a finding. Findings appear
    on the pull request, at the line they are about. The builder checks each one against
    the code and answers in its thread: fixed in which commit, or why it is no problem.
-   Changed code needs a new review. If only the newest target branch was merged in and
-   the change itself is the same, the review still counts.
+   Changed code needs a new review, which covers only the correction unless the change
+   is critical. If only the newest target branch was merged in and the change itself is
+   the same, the review still counts. A change that contains nothing but documentation
+   and tests can land without a review, see [Review](#review).
 5. A **critical change** needs approval of exactly this commit. The run starts an
    **approver**: a fresh agent that reads the whole diff and tries to refute why the
    reviewer considers the change safe. It asks the **project lead** if
@@ -126,6 +128,26 @@ For a critical change, the reviewer also names the one fact that makes it safe, 
 example "the new column is never read by the running version", and proves this fact with a
 run or a test. If that is not possible, the reviewer says so, and the approver takes the
 question to the project lead.
+
+How much a review covers:
+
+- **First review:** the whole change, by an agent that has not seen it before.
+- **After a correction:** only what was changed since. The same reviewer checks whether every
+  finding is fixed and whether the correction breaks something it touches. A problem
+  outside the correction is a finding only if data gets lost, someone sees or does what they
+  must not, or the application crashes. Everything else becomes a new issue. The evidence of
+  the first review stays valid where the correction changes nothing.
+- **Critical change:** the whole change in every round, by a new agent. This also applies
+  as soon as a correction touches a critical path or a reviewer calls the change critical.
+  What a reviewer called critical stays critical for the rest of the run.
+- **Only documentation and tests:** no review if every changed file matches the list
+  `noReview` in `factory.json` on `main`, none matches `critical`, and no file is removed.
+  The check and the full test still run, and the issue says that there was no review.
+  Without the list, every change is reviewed. A pull request that is taken over is always
+  reviewed.
+
+`WHOLE_REVIEWS` in the workflow file names repositories in which every round covers the
+whole change.
 
 ## What stays in the code
 
@@ -185,8 +207,9 @@ many small build orders.
   no second run for the same build order, with one exception.
 - **Only small things left after the extra round:** if every open finding is about
   wording, a picture, the look of one spot or a missing test, start one new run with
-  `pullRequest`, once per pull request. It reviews the whole pull request again, and a
-  critical change needs its approval again. Write in the issue which findings were left.
+  `pullRequest`, once per pull request. Its first review covers the whole pull request
+  again, and a critical change needs its approval again. Write in the issue which findings
+  were left.
 - **Builder stopped at the time limit:** do not `resume` a paused `build` step. It starts
   again in a new thread and a new worktree. Let the builder finish in its own thread,
   cancel the run, and start a new one with `pullRequest`. `build-more` and `fix` steps
@@ -235,7 +258,7 @@ requires judgment. When a check covers a rule, delete the rule from the text.
 
 The queue finds the pull request that breaks the train, takes it out and lands the
 rest. Its builder takes in the newest target branch, fixes the cause, and the
-run queues it again after a new review.
+run queues it again after the correction was reviewed.
 
 If no change is the cause, the test is flaky. The dispatcher files an issue for the
 test and starts a run for it before new work. The run of the pull request waits for the

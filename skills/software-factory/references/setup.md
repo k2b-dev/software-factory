@@ -31,6 +31,10 @@ repositories really maintain the same script.
    it reads from the jobs `plan`, `full` and `report` whether a train is running.
 3. List the critical paths in `factory.json`. Always include `factory.json`,
    `AGENTS.md`, `.github/**` and the scripts that decide what is tested.
+   Optionally add a list `noReview` with the paths of documentation and tests: a change
+   that contains nothing else lands without a review. Leave out texts that agents follow
+   and texts that users see in the app. Nobody checks such a change for private data, so
+   in a public repository let the check look for it.
    Set `"language": "de"` if people read German; the default is English.
 4. Write the short factory part of `AGENTS.md` from `assets/AGENTS.section.md`:
    commands for check and affected tests, who holds which seat, how a deploy works. Link

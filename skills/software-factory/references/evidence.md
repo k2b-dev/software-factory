@@ -12,7 +12,7 @@ tests alone are not evidence for a change that people can see or measure.
 | The brief | The acceptance criteria that the evidence has to show, and target values if there are any |
 | Builder | Produces the evidence and describes it in the pull request |
 | Reviewer | Tries out each acceptance criterion, records what a person can see, and states the result |
-| Run | Publishes the evidence and adds it to the issue when the change has landed |
+| Run | Publishes the evidence and adds it to the issue when the change has landed. Without a review, it refers to the pull request |
 
 ## Which evidence
 
@@ -35,7 +35,8 @@ checked instead.
 - Show the action and the result. Check effects that are not on the screen, such as a
   saved record or a sent message.
 - Address every acceptance criterion. Name what was not checked.
-- Evidence belongs to the commit that lands. Record it again if the change is altered.
+- Evidence belongs to the change that lands. If a correction alters what the evidence shows,
+  record that part again. The rest stays valid, and the issue receives all of it.
 - Use invented data. Never show customer data, secrets or internal addresses.
 - Keep a video under one minute and show only what matters for the change.
 

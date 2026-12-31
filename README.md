@@ -28,7 +28,8 @@ much research it needs, and which tasks to combine.
 The following rules apply to every change:
 
 - It is added to the main branch only after the tests have passed.
-- It is reviewed by an agent that did not write it.
+- It is reviewed by an agent that did not write it. A repository can exempt changes that
+  contain only documentation and tests.
 - Evidence in the issue shows that it does what was requested.
 - If it affects a critical part of the software, such as payments or permissions, it
   needs additional approval.
@@ -104,8 +105,9 @@ step. Cylinders are branches of the code.
    relevant tests, records evidence, and opens a pull request.
 5. **Review:** The reviewer is a different agent than the builder, tries out the change,
    and comments on problems directly in the code. The builder responds to each comment and corrects the
-   change where necessary. Critical changes also need the approval of a third agent,
-   which asks the project lead whenever a question is open.
+   change where necessary, and the reviewer checks the corrections. Critical changes also
+   need the approval of a third agent, which asks the project lead whenever a question is
+   open.
 6. **Full test:** Pull requests enter a queue in which several of them are tested
    together to save time. If the test fails, the pull request that caused the failure
    is removed and returned to its builder. The others are added to the main branch.
