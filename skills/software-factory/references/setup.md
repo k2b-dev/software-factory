@@ -33,8 +33,14 @@ repositories really maintain the same script.
    `AGENTS.md`, `.github/**` and the scripts that decide what is tested.
    Optionally add a list `noReview` with the paths of documentation and tests: a change
    that contains nothing else lands without a review. Leave out texts that agents follow
-   and texts that users see in the app. Nobody checks such a change for private data, so
-   in a public repository let the check look for it.
+   and texts that users see in the app. A weakened test on this list lands unseen too.
+   The list takes effect only with a file
+   `~/.config/software-factory/private-words/<owner>-<name>.txt` on the machine that runs the
+   factory. It holds one regular expression per line, for example names of people, customers
+   and servers. The run searches the added lines, the text of the pull request and the
+   commit messages. After a hit, or without the file, the change is reviewed as usual, and
+   nothing public mentions the hit. Never put this file into a repository. The step
+   `critical-<round>` of the run shows what was found.
    Set `"language": "de"` if people read German; the default is English.
 4. Write the short factory part of `AGENTS.md` from `assets/AGENTS.section.md`:
    commands for check and affected tests, who holds which seat, how a deploy works. Link

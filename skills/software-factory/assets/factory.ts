@@ -5,6 +5,7 @@
 //   { "critical": ["paths that need approval, as globs"], "language": "en" or "de", for what people read in issues,
 //     "gh": "gh" or "gh-agent", the command that acts on GitHub,
 //     "noReview": ["paths of documentation and tests, as globs"], a change with nothing else lands without a review }
+// "noReview" also needs a list of private words on this machine, see PRIVATE_WORDS. Without it, every change is reviewed.
 // A long-lived line needs the file too. Its critical paths count in addition to those of main. "noReview" counts only on main.
 // The first review covers the whole change, the next ones only what was corrected since. A critical change is always reviewed whole.
 // An approval is answered with: t3 workflow signal '{"choice":"Land"}' --run <run> --wait approve-<round>
@@ -12,8 +13,8 @@
 // Its own check is red because of something else: … '{"choice":"Check again"}' … --wait recheck-<round>
 // Not landed after four rounds, offered once: … '{"choice":"One more round"}' … --wait stuck-<round>
 import { execFile } from "node:child_process";
-import { access, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { access, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { basename, extname, join, matchesGlob } from "node:path";
 import { promisify } from "node:util";
 
@@ -61,6 +62,10 @@ const MODELS = {
 };
 // Only for an order that asks for it. Building and the approval of critical changes stay with the models above.
 const CODEX_REVIEWER = { normal: codex("gpt-6.2-astra", "medium"), careful: codex("gpt-6.2-astra", "high") };
+
+// One file for each repository, <owner>-<name>.txt, with one regular expression per line; "#" starts a comment. A change that would
+// land without a review is searched for them. The list names what must stay private, so it is never part of a repository.
+const PRIVATE_WORDS = join(homedir(), ".config/software-factory/private-words");
 
 const Rules = Schema.Struct({ critical: Schema.Array(Schema.String), noReview: Schema.optional(Schema.Array(Schema.String)), language: Schema.optional(Schema.String), gh: Schema.optional(Schema.String) });
 // The file is part of the repository, so it can only choose between these names and never bring a command of its own.
@@ -113,7 +118,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 38, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 39, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -319,7 +324,7 @@ workflow(
       // Whether a change is critical decides how it is reviewed, so it has to be known before the review.
       const { touched, light } = yield* step(
         `critical-${round}`,
-        { returns: Schema.Struct({ touched: Schema.Array(Schema.String), light: Schema.Boolean }) },
+        { returns: Schema.Struct({ touched: Schema.Array(Schema.String), light: Schema.Boolean, private: Schema.optional(Schema.String) }) },
         Effect.gen(function* () {
           const changed = (yield* sh(gh, ["api", "--paginate", `repos/${repo}/pulls/${number}/files`, "-q", ".[] | [.status, .filename, .previous_filename // empty] | @json"]))
             .split("\n").filter(Boolean).map((line) => JSON.parse(line) as string[]);
@@ -340,7 +345,19 @@ workflow(
           // GitHub cuts off very long lists, and somebody may have pushed in the meantime. A removed test takes protection away, so it is reviewed.
           const seen = yield* sh(gh, ["api", `repos/${repo}/pulls/${number}`, "-q", "[.head.sha, .changed_files] | @tsv"]);
           const light = changed.length > 0 && seen === `${sha}\t${changed.length}` && changed.every(([status]) => status !== "removed") && files.every(listed(noReview));
-          return { touched, light: light && touched.length === 0 };
+          if (!light || touched.length > 0) return { touched, light: false };
+          // Only this step shows a hit. Nothing public says why the change is reviewed after all.
+          const hit = yield* Effect.gen(function* () {
+            const list = yield* Effect.tryPromise(() => readFile(join(PRIVATE_WORDS, `${repo.replace("/", "-")}.txt`), "utf8"));
+            const words = list.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
+            if (words.length === 0) return "the list is empty";
+            const added = (yield* sh(gh, ["pr", "diff", number, "-R", repo])).split("\n").filter((line) => line.startsWith("+")).join("\n");
+            const about = yield* sh(gh, ["api", `repos/${repo}/pulls/${number}`, "-q", "[.title, .body, .head.ref] | map(. // \"\") | join(\"\\n\")"]);
+            const messages = yield* sh(gh, ["api", "--paginate", `repos/${repo}/pulls/${number}/commits`, "-q", ".[].commit.message"]);
+            const text = [...files, added, about, messages].join("\n");
+            return yield* Effect.try(() => words.find((word) => new RegExp(word, "i").test(text)) ?? "");
+          }).pipe(Effect.match({ onSuccess: (found) => found, onFailure: (cause) => `not searched: ${String((cause as { cause?: unknown }).cause ?? cause).slice(-200)}` }));
+          return hit ? { touched, light: false, private: hit } : { touched, light: true };
         }),
       );
       const critical = Boolean(order.critical || flagged) || touched.length > 0;

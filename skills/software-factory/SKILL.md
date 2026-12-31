@@ -141,7 +141,8 @@ How much a review covers:
   as soon as a correction touches a critical path or a reviewer calls the change critical.
   What a reviewer called critical stays critical for the rest of the run.
 - **Only documentation and tests:** no review if every changed file matches the list
-  `noReview` in `factory.json` on `main`, none matches `critical`, and no file is removed.
+  `noReview` in `factory.json` on `main`, none matches `critical`, no file is removed, and a
+  search for private words finds nothing. Otherwise the change is reviewed as usual.
   The check and the full test still run, and the issue says that there was no review.
   Without the list, every change is reviewed. A pull request that is taken over is always
   reviewed.
