@@ -50,7 +50,9 @@ it by hand, and never re-create a pull request to get rid of a red one.
 - Answers the same question for a pull request whose own check is red because of
   something else, once the fix for that is on the target branch:
   `t3 workflow signal '{"choice":"Check again"}' --run <run> --wait recheck-<round>`.
-  The builder then merges the target branch, and the tests run again.
+  The builder then merges the target branch, and the tests run again. The run asks
+  the same when a conflict stays because the builder pushed nothing, for example to
+  wait for another pull request. Answer once that one has landed.
 - Answers the question after four rounds (SKILL.md, "Not landed after four rounds"):
   `t3 workflow signal '{"choice":"One more round"}' --run <run> --wait stuck-<round>`.
 - `<round>` is the number of the round that would come next. `t3 workflow questions`
@@ -105,7 +107,7 @@ queue. A GitHub App for the agents makes visible who wrote what ([setup.md](setu
 | You see | It means | Do |
 | --- | --- | --- |
 | `quick` red | Check or affected tests failed | Builder: `gh run view <id> --log-failed`. If the change is not the cause, the builder pushes nothing and says why on the pull request; the run then asks the dispatcher. This does not count as one of the four rounds |
-| Pull request conflicts when the run wants to queue it | Something else landed on the same lines | Wait; the run sends it back to the builder and has the result reviewed. This does not count as one of the four rounds |
+| Pull request conflicts with the target branch | Something else landed on the same lines | Wait; the run sends it back to the builder and has the result reviewed. If the builder pushes nothing and the conflict stays, the run asks the dispatcher. This does not count as one of the four rounds |
 | Pull request left the queue | It broke the train, or it conflicts with what landed before | Builder is woken: find the run with `gh run list --event merge_group`, bring in the target branch, fix |
 | `gate`: "The queue steering crashed" | The steering script failed, not the change | Dispatcher: read the job `plan` or `report`, file an issue |
 | Pull request waits in the queue and no test runs for it | Another train of the same target branch is running | Wait; the next train takes it along. If nothing starts within about 20 minutes after that train, read the last run of the workflow "Queue" |

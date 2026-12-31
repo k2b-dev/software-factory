@@ -10,7 +10,7 @@
 // The first review covers the whole change, the next ones only what was corrected since. A critical change is always reviewed whole.
 // An approval is answered with: t3 workflow signal '{"choice":"Land"}' --run <run> --wait approve-<round>
 // A pull request that left the queue without being the cause: … '{"choice":"Queue again"}' … --wait requeue-<round>
-// Its own check is red because of something else: … '{"choice":"Check again"}' … --wait recheck-<round>
+// Its own check is red because of something else, or a conflict stays because the builder pushed nothing: … '{"choice":"Check again"}' … --wait recheck-<round>
 // Not landed after four rounds, offered once: … '{"choice":"One more round"}' … --wait stuck-<round>
 import { execFile } from "node:child_process";
 import { access, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -118,7 +118,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 39, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 41, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -242,6 +242,7 @@ workflow(
     const base = sh(gh, ["pr", "view", number, "-R", repo, "--json", "baseRefName", "-q", ".baseRefName"]);
 
     let rounds = 4; // a round lost to somebody else's change or test does not count
+    let conflicted = ""; // the commit whose conflict the builder was last asked to resolve
     let extended = false; // the builder has fixed the findings of the last round, but nobody has reviewed that yet
     for (let round = 1; ; round++) {
       const fix = (reason: string) =>
@@ -251,7 +252,7 @@ workflow(
           brief: `Pull request: ${work.url}. ${reason}\n\nTo fix something, find the cause, fix it on the same branch, run the check and the affected tests, push. ${LIMIT} ${FINISH} End your turn after the push.`,
         });
 
-      const resolve = () => fix(`The pull request conflicts with the newest "${target}". Merge origin/${target} into your branch and keep what both sides intended. Change nothing else.`);
+      const resolve = (before = "") => fix(`${before}The pull request conflicts with the newest "${target}". Merge origin/${target} into your branch and keep what both sides intended. Change nothing else.`);
 
       yield* sleep(`settle-${round}`, "30 seconds");
       // Nothing was pushed, so another test or the machine is the cause. Nobody repeats a test until it is green.
@@ -304,9 +305,23 @@ workflow(
       if (checks === "merged" || checks === "closed") return yield* stop(`PR is ${checks}`);
       if (checks === "conflict") {
         rounds++;
-        yield* resolve();
+        const at = yield* step(`conflict-${round}`, { returns: Schema.String }, head);
+        // A round that does not count needs a push or an answer from the dispatcher. Otherwise the builder is asked again without end.
+        const same = at === conflicted;
+        conflicted = at;
+        if (same) {
+          const again = yield* ask(`recheck-${round}`, {
+            kind: "stuck",
+            title: `${names}: the pull request still conflicts with "${target}", and its builder pushed nothing. Check again once what it waits for has landed.`,
+            choices: ["Check again", "Stop"],
+            links: [{ label: "Pull request", url: work.url }],
+          });
+          if (Option.isNone(again) || again.value.choice !== "Check again") return yield* stop(`${names}: not continued, PR ${work.url} is still open`);
+        }
+        yield* resolve(same ? "The dispatcher says that whatever this conflict waited for is dealt with. " : "");
         continue;
       }
+      conflicted = "";
       if (checks !== "passing") {
         failed = { sha: yield* step(`red-${round}`, { returns: Schema.String }, head), at: "check" };
         yield* fix(`The quick check of the pull request is ${checks}. Read the failing job with "${gh} pr checks" and "${gh} run view --log-failed" and decide whether your change is the cause. If it is not, change and push nothing: name the failed test, the run and your reason in a comment on the pull request and end your turn.`);
@@ -564,6 +579,7 @@ workflow(
       );
       if (queued === "conflict") {
         rounds++;
+        conflicted = sha;
         yield* resolve();
         continue;
       }
