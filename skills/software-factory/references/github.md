@@ -53,6 +53,11 @@ it by hand, and never re-create a pull request to get rid of a red one.
   The builder then merges the target branch, and the tests run again. The run asks
   the same when a conflict stays because the builder pushed nothing, for example to
   wait for another pull request. Answer once that one has landed.
+- Holds a pull request back with `[skip ci]` in its newest commit message: the run waits
+  without a limit, looks every ten minutes, and goes on once a push without it starts the tests.
+- Answers the question of a run whose tests have not come back for 12 hours, after
+  finding out why, for example because no runner is free:
+  `t3 workflow signal '{"choice":"Check again"}' --run <run> --wait overdue-<round>-<look>`.
 - Answers the question after four rounds (SKILL.md, "Not landed after four rounds"):
   `t3 workflow signal '{"choice":"One more round"}' --run <run> --wait stuck-<round>`.
 - `<round>` is the number of the round that would come next. `t3 workflow questions`

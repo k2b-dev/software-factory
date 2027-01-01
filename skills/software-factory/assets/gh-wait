@@ -42,7 +42,13 @@ while time.time() < end:
     if status == 200 and run["status"] == "completed":
         print(f"{run['conclusion']}  {run['html_url']}")
         if run["conclusion"] == "success": sys.exit(0)
-        jobs = get(f"actions/runs/{args.run}/jobs?per_page=100")[2].get("jobs", [])
+        jobs, page = [], 1  # GitHub gives at most 100 jobs per page
+        while True:
+            code, _, body = get(f"actions/runs/{args.run}/jobs?per_page=100&page={page}")
+            jobs += body.get("jobs", [])
+            if code != 200: print(f"  List of jobs is incomplete, GitHub answers {code}.")
+            if code != 200 or not body["jobs"] or len(jobs) >= body["total_count"]: break
+            page += 1
         for job in jobs:
             if job["conclusion"] not in ("success", "skipped"): print(f"  {job['conclusion']}  {job['name']}  job {job['id']}")
         sys.exit(1)
