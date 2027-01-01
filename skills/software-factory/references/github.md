@@ -75,6 +75,8 @@ it by hand, and never re-create a pull request to get rid of a red one.
   around `gh run view`.
 - Brings in the target branch with `git fetch origin && git merge origin/<target>`,
   never with a force push while the pull request is in the queue.
+- Never fetches with `--depth`. All worktrees share one repository, and a shallow fetch
+  cuts off its history for every other agent. The same holds for the reviewer.
 
 **Reviewer**
 - Checks out the commit named in the brief. Returns findings to the run, which
