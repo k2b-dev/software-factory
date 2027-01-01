@@ -60,6 +60,12 @@ it by hand, and never re-create a pull request to get rid of a red one.
   `t3 workflow signal '{"choice":"Check again"}' --run <run> --wait overdue-<round>-<look>`.
 - Answers the question after four rounds (SKILL.md, "Not landed after four rounds"):
   `t3 workflow signal '{"choice":"One more round"}' --run <run> --wait stuck-<round>`.
+- Answers the question of a run whose builder twice handed in an unfinished build or
+  correction, after reading what is missing:
+  `t3 workflow signal '{"choice":"Continue"}' --run <run> --wait unfinished-<more>`, or
+  `unfinished-fix-<round>-<more>` for a correction.
+- Leaves a run alone while GitHub refuses requests because of the rate limit: the step
+  asks again every five minutes, for up to two hours.
 - `<round>` is the number of the round that would come next. `t3 workflow questions`
   shows the full name of the question.
 - Starts, resumes and cancels runs with `t3 workflow`. Cancelling a run does not close

@@ -20,11 +20,12 @@ import { promisify } from "node:util";
 
 const { workflow, step, agent, ask, stop, sleep, title, tags, within } = T3;
 const run = promisify(execFile);
+// GitHub gives each account a number of requests per hour. A refused request did nothing, so it is asked again until the next hour begins.
 const sh = (command: string, args: string[]) =>
   Effect.tryPromise({
     try: async () => (await run(command, args, { timeout: 120_000, maxBuffer: 20_000_000 })).stdout.trim(),
     catch: (cause) => new Error(`${command} ${args.slice(0, 3).join(" ")}: ${String((cause as { stderr?: string }).stderr ?? cause).slice(-600)}`),
-  });
+  }).pipe(Effect.retry({ while: (error) => GH.includes(command) && /rate limit/i.test(error.message), schedule: Schedule.spaced("5 minutes"), times: 24 }));
 
 // Where the check of a pull request stands: passing, failing, conflict, merged, closed, held if its commit
 // asks for no tests, or "pending" with the reason if GitHub did not answer.
@@ -103,6 +104,7 @@ const Order = Schema.Struct({
   hotfix: Schema.optional(Schema.Boolean), // tests alone, goes to the front until it is live, then a catch-up note per open line
 });
 const Built = Schema.Struct({ stopped: Schema.optional(Schema.String), unfinished: Schema.optional(Schema.String), number: Schema.Number, url: Schema.String, branch: Schema.String, folder: Schema.String, summary: Schema.String });
+const Fixed = Schema.Struct({ unfinished: Schema.optional(Schema.String) });
 const Finding = Schema.Struct({ file: Schema.optional(Schema.String), line: Schema.optional(Schema.Number), text: Schema.String, shown: Schema.String });
 const Review = Schema.Struct({ approved: Schema.Boolean, findings: Schema.Array(Finding), later: Schema.Array(Schema.Struct({ title: Schema.String, text: Schema.String })),
   evidence: Schema.Array(Schema.Struct({ criterion: Schema.String, result: Schema.String })), critical: Schema.optional(Schema.String), safety: Schema.optional(Schema.String), cause: Schema.optional(Schema.String), guard: Schema.optional(Schema.String), files: Schema.Array(Schema.String), summary: Schema.String, folder: Schema.String });
@@ -114,6 +116,7 @@ const FINISH = "Your turn ends only with the finished result. Never end it while
 // T3 stops a turn at its limit. What a builder has only on the machine, and what a reviewer has not submitted, is then lost.
 const LIMIT = "Your turn is stopped after three hours, finished or not. Push your branch as soon as the change works, and again after every later step.";
 const BUILD_LIMIT = `${LIMIT} If it is not finished after two and a half hours, push what you have and submit "unfinished" with what is missing: then you go on in the same worktree with a new turn.`;
+const FIX_LIMIT = `${LIMIT} If it is not finished after two and a half hours, or something keeps you from finishing, push what you have and submit "unfinished" with what is missing and why: then you go on with a new turn. Otherwise submit an empty result.`;
 const REVIEW_LIMIT = "Your turn is stopped after two hours, finished or not, and then nothing you found counts. Check the riskiest parts first and submit your result after 90 minutes at the latest. A criterion you could not check by then is a finding.";
 
 const cell = (text: string) => text.replaceAll("|", "\\|").replaceAll(/\s*\n\s*/g, "<br>");
@@ -122,7 +125,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 42, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 43, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -249,11 +252,19 @@ workflow(
     let conflicted = ""; // the commit whose conflict the builder was last asked to resolve
     let extended = false; // the builder has fixed the findings of the last round, but nobody has reviewed that yet
     for (let round = 1; ; round++) {
+      // Half a correction must not go to the next review. As with the build, the builder goes on once, then the dispatcher decides.
       const fix = (reason: string) =>
-        agent(`fix-${round}`, {
-          thread: built.thread,
-          timeout: "3 hours",
-          brief: `Pull request: ${work.url}. ${reason}\n\nTo fix something, find the cause, fix it on the same branch, run the check and the affected tests, push. ${LIMIT} ${FINISH} End your turn after the push.`,
+        Effect.gen(function* () {
+          const turn = (name: string, brief: string) => agent(name, { thread: built.thread, timeout: "3 hours", returns: Fixed, brief: `Pull request: ${work.url}. ${brief} ${FIX_LIMIT} ${FINISH}` });
+          let done = yield* turn(`fix-${round}`, `${reason}\n\nTo fix something, find the cause, fix it on the same branch, run the check and the affected tests, push.`);
+          for (let more = 1; done.value.unfinished; more++) {
+            const open: string = done.value.unfinished;
+            if (more > 1) {
+              const answer = yield* ask(`unfinished-fix-${round}-${more}`, { kind: "stuck", title: `${names}: the correction is not finished. ${open}`, choices: ["Continue", "Stop"], links: [{ label: "Pull request", url: work.url }] });
+              if (Option.isNone(answer) || answer.value.choice !== "Continue") return yield* stop(`${names}: the correction is not finished, PR ${work.url} is still open. ${open}`);
+            }
+            done = yield* turn(`fix-${round}-more-${more}`, `You ended your turn, but the correction is not finished: ${open}\n\nGo on in the same worktree until everything you were asked for is done and pushed.`);
+          }
         });
 
       const resolve = (before = "") => fix(`${before}The pull request conflicts with the newest "${target}". Merge origin/${target} into your branch and keep what both sides intended. Change nothing else.`);
