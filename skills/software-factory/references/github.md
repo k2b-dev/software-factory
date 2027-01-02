@@ -37,7 +37,8 @@ it by hand, and never re-create a pull request to get rid of a red one.
 
 **Project lead**
 - Makes issues ready ([issues.md](issues.md)): brief, then `gh issue edit <n> --add-label ready`. Joins duplicates, and links issues that belong together.
-- Answers the open question about a critical change after reading the diff:
+- Answers the open question about a critical change from the reports of the reviewer and the
+  approver, and looks up only the lines the question is about (SKILL.md, "Roles"):
   `t3 workflow signal '{"choice":"Land"}' --run <run> --wait approve-<round>`.
   `Do not land` stops the run.
 

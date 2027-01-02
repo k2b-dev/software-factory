@@ -37,6 +37,14 @@ the name in brackets when you write German.
 There is one project lead and one dispatcher per repository. The project lead does the
 deploy unless `AGENTS.md` names another seat for it.
 
+The project lead and the dispatcher do not read whole changes. They work with the reports of
+the reviewer and the approver, and give a question that needs more reading to another agent.
+The project lead reads a change only if
+
+- it is very small and urgent,
+- the subject is extremely important, or
+- the product lead asked for it.
+
 ## Several clients
 
 With one person, the product lead is the only client and talks to the project lead
