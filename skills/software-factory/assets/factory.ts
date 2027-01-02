@@ -53,6 +53,19 @@ const checkState = async (gh: string, repo: string, number: string): Promise<str
   }
 };
 
+// T3 goes through all earlier steps of a run again each time the run wakes up. Hundreds of short waits made every run late, so one step
+// looks for up to half an hour. If T3 restarts in between, the step begins again.
+const watch = (look: Effect.Effect<string, Error>, waiting: (seen: string) => boolean, pause: "90 seconds" | "2 minutes" | "5 minutes") =>
+  Effect.gen(function* () {
+    const end = Date.now() + 30 * 60_000;
+    let seen = yield* look;
+    while (waiting(seen) && Date.now() < end) {
+      yield* Effect.sleep(pause);
+      seen = yield* look;
+    }
+    return seen;
+  });
+
 const claude = (model: string, effort: string) => ({ instanceId: "claudeAgent", model, options: [{ id: "effort", value: effort }] });
 const codex = (model: string, effort: string) => ({ instanceId: "codex", model, options: [{ id: "reasoningEffort", value: effort }] });
 // Builders at the same time, for a repository that needs another number than 3.
@@ -125,7 +138,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 43, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 44, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -314,7 +327,7 @@ workflow(
       let looks = 0; // without the time in which the pull request is held back
       for (let look = 1; checks.startsWith("pending") || checks === "held"; look++) {
         // On a busy day the tests wait for hours for a free runner. After 12 hours something is broken.
-        if (looks === 200) {
+        if (looks === 24) {
           looks = 0;
           const answer = yield* ask(`overdue-${round}-${look}`, {
             kind: "stuck",
@@ -324,8 +337,11 @@ workflow(
           });
           if (Option.isNone(answer) || answer.value.choice !== "Check again") return yield* stop(`${names}: not continued, PR ${work.url} is still open`);
         }
-        if (look > 1) yield* sleep(`checks-${round}-${look}`, checks === "held" ? "10 minutes" : looks <= 90 ? "2 minutes" : "5 minutes");
-        checks = yield* step(`check-${round}-${look}`, { returns: Schema.String }, Effect.promise(() => checkState(gh, repo, number)));
+        checks = yield* step(
+          `check-${round}-${look}`,
+          { returns: Schema.String },
+          watch(Effect.promise(() => checkState(gh, repo, number)), (seen) => seen.startsWith("pending") || seen === "held", looks < 6 ? "2 minutes" : "5 minutes"),
+        );
         if (checks !== "held") looks++;
       }
       if (checks === "merged" || checks === "closed") return yield* stop(`PR is ${checks}`);
@@ -616,15 +632,14 @@ workflow(
       let state = "queued";
       // No limit: only "removed" is work for the builder, and a push while it is queued would throw away the running train.
       // GitHub takes out what gets no result in time.
-      for (let minute = 1; state === "queued"; minute++) {
-        yield* sleep(`landing-${round}-${minute}`, minute <= 200 ? "90 seconds" : "5 minutes");
+      // GitHub takes a pull request out of the queue a moment before it counts as merged, so "removed" needs a second look.
+      const settled = look.pipe(Effect.flatMap((seen) => (seen === "removed" ? Effect.sleep("30 seconds").pipe(Effect.andThen(look)) : Effect.succeed(seen))));
+      for (let part = 1; state === "queued"; part++)
         state = yield* step(
-          `state-${round}-${minute}`,
+          `state-${round}-${part}`,
           { returns: Schema.String },
-          // GitHub takes a pull request out of the queue a moment before it counts as merged, so "removed" needs a second look.
-          look.pipe(Effect.flatMap((seen) => (seen === "removed" ? Effect.sleep("30 seconds").pipe(Effect.andThen(look)) : Effect.succeed(seen)))),
+          Effect.sleep("90 seconds").pipe(Effect.andThen(watch(settled, (seen) => seen === "queued", part <= 10 ? "90 seconds" : "5 minutes"))),
         );
-      }
       if (state === "merged") {
         const { later } = review;
         // One step for each entry: when GitHub fails in between, a resumed run does not write the earlier ones again.

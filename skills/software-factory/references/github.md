@@ -55,7 +55,7 @@ it by hand, and never re-create a pull request to get rid of a red one.
   the same when a conflict stays because the builder pushed nothing, for example to
   wait for another pull request. Answer once that one has landed.
 - Holds a pull request back with `[skip ci]` in its newest commit message: the run waits
-  without a limit, looks every ten minutes, and goes on once a push without it starts the tests.
+  without a limit, looks every few minutes, and goes on once a push without it starts the tests.
 - Answers the question of a run whose tests have not come back for 12 hours, after
   finding out why, for example because no runner is free:
   `t3 workflow signal '{"choice":"Check again"}' --run <run> --wait overdue-<round>-<look>`.
