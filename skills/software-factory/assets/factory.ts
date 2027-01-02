@@ -3,7 +3,7 @@
 //   t3 workflow start factory --key <name> --input '{"repo":"owner/name","project":"/path","issues":[1,2],"target":"main","order":"…"}'
 // A repository takes part when factory.json exists on its main branch:
 //   { "critical": ["paths that need approval, as globs"], "language": "en" or "de", for what people read in issues,
-//     "gh": "gh" or "gh-agent", the command that acts on GitHub,
+//     "gh": "gh" or a command of your own named gh-agent or gh-agent-<name>, which acts on GitHub,
 //     "noReview": ["paths of documentation and tests, as globs"], a change with nothing else lands without a review }
 // "noReview" also needs a list of private words on this machine, see PRIVATE_WORDS. Without it, every change is reviewed.
 // A long-lived line needs the file too. Its critical paths count in addition to those of main. "noReview" counts only on main.
@@ -25,7 +25,7 @@ const sh = (command: string, args: string[]) =>
   Effect.tryPromise({
     try: async () => (await run(command, args, { timeout: 120_000, maxBuffer: 20_000_000 })).stdout.trim(),
     catch: (cause) => new Error(`${command} ${args.slice(0, 3).join(" ")}: ${String((cause as { stderr?: string }).stderr ?? cause).slice(-600)}`),
-  }).pipe(Effect.retry({ while: (error) => GH.includes(command) && /rate limit/i.test(error.message), schedule: Schedule.spaced("5 minutes"), times: 24 }));
+  }).pipe(Effect.retry({ while: (error) => GH.test(command) && /rate limit/i.test(error.message), schedule: Schedule.spaced("5 minutes"), times: 24 }));
 
 // Where the check of a pull request stands: passing, failing, conflict, merged, closed, held if its commit
 // asks for no tests, or "pending" with the reason if GitHub did not answer.
@@ -86,7 +86,7 @@ const PRIVATE_WORDS = join(homedir(), ".config/software-factory/private-words");
 
 const Rules = Schema.Struct({ critical: Schema.Array(Schema.String), noReview: Schema.optional(Schema.Array(Schema.String)), language: Schema.optional(Schema.String), gh: Schema.optional(Schema.String) });
 // The file is part of the repository, so it can only choose between these names and never bring a command of its own.
-const GH = ["gh", "gh-agent"];
+const GH = /^gh(-agent(-[a-z0-9]+)*)?$/;
 const WORDS = {
   en: { checked: "Checked", result: "Result", evidence: "Evidence", safe: "Why it is safe", shown: "Shown by", cause: "Cause", guard: "Caught next time by", approval: "Approval", answered: "Landing confirmed by the project lead after this question", timed: "Landing confirmed after this question",
     clean: (sha: string, round: number, since?: string) => `Review without findings for ${sha} (round ${round}).${since ? ` This round looked at what was changed since ${since}; the whole change was reviewed before.` : ""}`,
@@ -138,7 +138,7 @@ const table = (words: typeof WORDS.en, rows: typeof Review.Type["evidence"]) => 
 workflow(
   "factory",
   // No limit for whole runs: most of them only wait for checks, an approval or the queue. Building is limited below.
-  { version: 44, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
+  { version: 45, payload: Order, asks: { approve: "Approval to land", stuck: "Run is stuck" } },
   Effect.fn(function* (order) {
     const { repo, project, target } = order;
     const models = order.careful ? MODELS.careful : MODELS.normal;
@@ -159,7 +159,7 @@ workflow(
 
     const words = rules.language === "de" ? WORDS.de : WORDS.en;
     const gh = rules.gh ?? "gh";
-    if (!GH.includes(gh)) return yield* stop(`factory.json: "gh" must be one of ${GH.join(", ")}`);
+    if (!GH.test(gh)) return yield* stop(`factory.json: "gh" must be gh, gh-agent or gh-agent-<name>`);
     const useGh = gh === "gh" ? "" : ` For everything on GitHub use the command ${gh} instead of gh; it takes the same arguments.`;
 
     const { text: issues, refused } = yield* step(

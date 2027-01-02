@@ -65,6 +65,7 @@ repositories really maintain the same script.
 10. Recommended: a GitHub App for the agents, so that everyone sees what an agent wrote
     and what a person wrote. Put a command `gh-agent` in the PATH that calls `gh` with a
     token of the App and fails without one, and set `"gh": "gh-agent"` in `factory.json`.
+    With a second App for another organization, name its command `gh-agent-<name>`.
     The project lead then writes the briefs with `gh-agent` too. The App needs write
     access to contents, issues, pull requests and commit statuses, and read access to
     checks and actions.
